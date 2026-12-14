@@ -1,20 +1,39 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/fpga/badge.svg)
+![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Wokwi Project Template
+# Tiny FPGA — Tiny Tapeout SystemVerilog project
+
+A small FPGA fabric that fits in a single Tiny Tapeout tile.
 
 - [Read the documentation for project](docs/info.md)
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `src/project.sv` | Top module `tt_um_tlablab_fpga`: pin mapping, config chain, fabric |
+| `src/fpga_clb.sv` | One configurable logic block (LUT4 + optional register) |
+| `test/` | cocotb testbench (`tb.sv`, `test.py`) |
+| `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
+
+When adding a source file, list it in both `info.yaml` (`source_files`) and `test/Makefile` (`PROJECT_SOURCES`).
+
+## Running the tests
+
+Needs Icarus Verilog (12+) and Python.
+
+```sh
+python3 -m venv venv && . venv/bin/activate
+pip install -r test/requirements.txt
+cd test && make
+```
+
+Waveforms are written to `test/tb.fst` (open with GTKWave or Surfer).
 
 ## What is Tiny Tapeout?
 
 Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
 
 To learn more and get started, visit https://tinytapeout.com.
-
-## Wokwi Projects
-
-Edit the [info.yaml](info.yaml) and change the `wokwi_id` to the ID of your Wokwi project. You can find the ID in the URL of your project, it's the big number after `wokwi.com/projects/`.
-
-The GitHub action will automatically fetch the digital netlist from Wokwi and build the ASIC files.
 
 ## Enable GitHub actions to build the results page
 
