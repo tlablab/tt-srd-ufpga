@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Samuel Darrall
  * SPDX-License-Identifier: Apache-2.0
  *
- * Tiny FPGA fabric for a single Tiny Tapeout tile.
+ * uFPGA: a micro FPGA fabric for a single Tiny Tapeout tile.
  *
  * Base version: a row of N_CLB LUT4 CLBs on one serial configuration chain.
  *
@@ -28,7 +28,7 @@
 
 `default_nettype none
 
-module tt_um_tlablab_fpga (
+module tt_um_tlablab_ufpga (
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
     input  wire [7:0] uio_in,   // IOs: Input path

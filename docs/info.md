@@ -9,7 +9,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-A tiny FPGA: eight configurable logic blocks (CLBs), each a 4-input lookup table (LUT4) followed by an
+uFPGA is a micro FPGA: eight configurable logic blocks (CLBs), each a 4-input lookup table (LUT4) followed by an
 optional register. All configuration bits sit on one serial shift chain.
 
 Each CLB has 17 configuration bits:

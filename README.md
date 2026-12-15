@@ -1,6 +1,6 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny FPGA — Tiny Tapeout SystemVerilog project
+# uFPGA — a micro FPGA for Tiny Tapeout
 
 A small FPGA fabric that fits in a single Tiny Tapeout tile.
 
@@ -10,7 +10,7 @@ A small FPGA fabric that fits in a single Tiny Tapeout tile.
 
 | Path | What |
 | --- | --- |
-| `src/project.sv` | Top module `tt_um_tlablab_fpga`: pin mapping, config chain, fabric |
+| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pin mapping, config chain, fabric |
 | `src/fpga_clb.sv` | One configurable logic block (LUT4 + optional register) |
 | `test/` | cocotb testbench (`tb.sv`, `test.py`) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
