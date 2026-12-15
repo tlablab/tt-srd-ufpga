@@ -4,7 +4,7 @@
 # stripes plus Metal1 standard cell rails), with a different macro grid: the
 # default one connects macros through TopMetal1, which tiles may not use.
 #
-# The CLB macros (macros/clb) use no Metal4, so the tile's Metal4 stripes run
+# The tile macros (macros/tile) use no Metal4, so the tile's Metal4 stripes run
 # straight over them. Their VPWR/VGND pins are horizontal Metal3 shapes, and
 # the macro grid drops Metal3-Metal4 vias wherever a stripe crosses one.
 
@@ -41,11 +41,11 @@ add_pdn_connect \
 
 define_pdn_grid \
     -macro \
-    -cells tlablab_ufpga_clb \
-    -name clb_grid \
+    -cells tlablab_ufpga_tile \
+    -name tile_grid \
     -starts_with POWER \
     -halo "$::env(PDN_HORIZONTAL_HALO) $::env(PDN_VERTICAL_HALO)"
 
 add_pdn_connect \
-    -grid clb_grid \
+    -grid tile_grid \
     -layers "Metal3 $::env(PDN_VERTICAL_LAYER)"

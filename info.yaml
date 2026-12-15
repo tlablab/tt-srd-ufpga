@@ -3,7 +3,7 @@ project:
   title: "uFPGA" # Project title
   author: "Samuel Darrall" # Your name
   discord: "" # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description: "Micro FPGA: a 4x2 grid of LUT4 logic block macros with latch-based configuration" # One line description of what your project does
+  description: "Micro FPGA: 12 LUT4 logic blocks with programmable inputs, in 3 hard macros, latch-based configuration" # One line description of what your project does
   language: "SystemVerilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz: 50000000 # Clock frequency in Hz (or 0 if not applicable)
 
@@ -16,7 +16,7 @@ project:
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
-  # The CLB (src/tlablab_ufpga_clb.sv) is not listed: it is a hard macro, see macros/clb.
+  # The fabric (src/tlablab_ufpga_tile.sv, _clb.sv, _mux4.sv) is not listed: it is a hard macro, see macros/tile.
   source_files:
     - "project.sv"
 
@@ -51,7 +51,7 @@ pinout:
   uio[4]: "CFG_ADDR0"
   uio[5]: "CFG_ADDR1"
   uio[6]: "CFG_ADDR2"
-  uio[7]: ""
+  uio[7]: "CFG_ADDR3"
 
 # Do not change!
 yaml_version: 6

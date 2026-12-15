@@ -2,8 +2,8 @@
 
 # uFPGA — a micro FPGA for Tiny Tapeout
 
-A small FPGA fabric that fits in a single Tiny Tapeout tile: eight LUT4 logic blocks (CLBs), each a
-hard macro, placed in a 4x2 grid. Each CLB keeps its configuration in latches.
+A small FPGA fabric that fits in a single Tiny Tapeout tile: twelve LUT4 logic blocks (CLBs) with programmable
+inputs, built as three hard macros of four CLBs. Each CLB keeps its configuration in latches.
 
 - [Read the documentation for project](docs/info.md)
 
@@ -11,30 +11,33 @@ hard macro, placed in a 4x2 grid. Each CLB keeps its configuration in latches.
 
 | Path | What |
 | --- | --- |
-| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pins, frame register, CLB instances |
-| `src/tlablab_ufpga_clb.sv` | One CLB (LUT4 + optional register, 17 config latches), hardened as a macro |
-| `src/config.json` | Tile build config: macro grid placement (`MACROS`) and power settings |
-| `src/pdn_cfg.tcl` | Tile power grid: connects the tile's Metal4 stripes to the CLB macros |
-| `macros/clb/` | CLB macro: build config (`config.json`, `pdn_cfg.tcl`, `pin_order.cfg`), `harden.sh`, and the built views (GDS, LEF, netlists, timing) |
-| `test/` | cocotb testbench (`tb.sv`, `test.py`) |
+| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pins, frame register, write strobes, output select, tile instances |
+| `src/tlablab_ufpga_tile.sv` | Four CLBs and their input routing; hardened as a macro |
+| `src/tlablab_ufpga_clb.sv` | One CLB: input multiplexers, LUT4, optional register, 25 config latches |
+| `src/tlablab_ufpga_mux4.sv` | 4:1 multiplexer: the PDK mux4 cell in synthesis, a behavioural model in simulation |
+| `src/config.json` | Tile build config: macro placement (`MACROS`) and power settings |
+| `src/pdn_cfg.tcl` | Tile power grid: connects the tile's Metal4 stripes to the macros |
+| `macros/tile/` | Tile macro: build config (`config.json`, `pdn_cfg.tcl`, `pin_order.cfg`), `harden.sh`, and the built views (GDS, LEF, netlists, timing) |
+| `test/` | cocotb testbench (`tb.sv`, `test.py`, with a Python model of the fabric) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
 
-`src/tlablab_ufpga_clb.sv` is not in `info.yaml`'s `source_files`: the tile build uses the hardened macro from
-`macros/clb/` instead. RTL simulation uses the source (`PROJECT_SOURCES` in `test/Makefile`).
+Only `src/project.sv` is in `info.yaml`'s `source_files`: the tile build uses the hardened macro from
+`macros/tile/` for the rest. RTL simulation uses all the sources (`PROJECT_SOURCES` in `test/Makefile`).
 
-## Changing the CLB
+## Changing the fabric
 
-The tile build does not rebuild the macro. After changing `src/tlablab_ufpga_clb.sv` (or anything in
-`macros/clb/`), rebuild it and commit the new views:
+The tile build does not rebuild the macro. After changing `src/tlablab_ufpga_tile.sv`, `_clb.sv` or `_mux4.sv`
+(or anything in `macros/tile/`), rebuild it and commit the new views:
 
 ```sh
 pip install librelane==3.1.0rc1   # the version the GDS action uses for ihp-sg13cmos5l; needs Docker
-./macros/clb/harden.sh
+./macros/tile/harden.sh
 ```
 
-If the macro's size or pins change, check the grid positions in `src/config.json`: every macro must be crossed by
-a pair of the tile's Metal4 power stripes (x = 12.88 + 50k um), and the column spacing must stay a multiple of
-0.48 um so the pins line up with the routing tracks.
+If the macro's size or pins change, check the placement in `src/config.json`: no macro edge may cut one of the
+tile's Metal4 power stripes (x = 12.88 / 16.98 + 50k um, 2.1 um wide), macro x positions must stay
+2.88 + a multiple of 0.48 um so the pins line up with the routing tracks, and gaps between macros should be
+narrower than the halos (4 um) so no slivers of cell rows are left in them.
 
 ## Running the tests
 

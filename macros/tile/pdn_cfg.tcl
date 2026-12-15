@@ -1,4 +1,4 @@
-# CLB macro power grid (custom PDN_CFG, see macros/clb/config.json)
+# Tile macro power grid (custom PDN_CFG, see macros/tile/config.json)
 #
 # A VPWR/VGND ring in the margin around the standard cells: vertical sides on
 # Metal2, horizontal sides on Metal3. The Metal1 cell rails extend sideways

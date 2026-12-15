@@ -1,24 +1,32 @@
 {
-  "//": "LibreLane config to harden the CLB macro: run macros/clb/harden.sh",
+  "//": "LibreLane config to harden the tile macro (4 CLBs): run macros/tile/harden.sh",
 
-  "DESIGN_NAME": "tlablab_ufpga_clb",
-  "VERILOG_FILES": ["dir::../../src/tlablab_ufpga_clb.sv"],
+  "DESIGN_NAME": "tlablab_ufpga_tile",
+  "VERILOG_FILES": [
+    "dir::../../src/tlablab_ufpga_tile.sv",
+    "dir::../../src/tlablab_ufpga_clb.sv",
+    "dir::../../src/tlablab_ufpga_mux4.sv"
+  ],
 
   "CLOCK_PORT": "clk",
   "CLOCK_PERIOD": 20,
 
+  "//": "Only 4 flip-flops: the tile's clock tree drives clk directly",
+  "RUN_CTS": false,
+
+  "//": "Width is a multiple of the 0.48 um Metal2 track pitch; see src/config.json",
   "FP_SIZING": "absolute",
-  "DIE_AREA": [0, 0, 38.4, 52.92],
+  "DIE_AREA": [0, 0, 62.4, 117.18],
   "TOP_MARGIN_MULT": 1,
   "BOTTOM_MARGIN_MULT": 1,
   "LEFT_MARGIN_MULT": 8,
   "RIGHT_MARGIN_MULT": 8,
-  "PL_TARGET_DENSITY_PCT": 75,
+  "PL_TARGET_DENSITY_PCT": 80,
 
   "//": "The config inputs are static: no need to buffer the ports",
   "DESIGN_REPAIR_BUFFER_INPUT_PORTS": false,
 
-  "//": "All pins on the north edge, so a row of CLBs faces a routing channel",
+  "//": "All pins on the north edge, so the row of tiles faces a routing channel",
   "IO_PIN_ORDER_CFG": "dir::pin_order.cfg",
   "ERRORS_ON_UNMATCHED_IO": "both",
 

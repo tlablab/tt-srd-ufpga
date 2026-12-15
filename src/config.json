@@ -27,77 +27,31 @@
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
 
-  "//": "uFPGA: CLB hard macros (macros/clb) placed in a 4x2 grid.",
-  "//": "Columns are 49.92um (104 routing tracks) apart, so every macro's pins sit on the",
-  "//": "routing grid and one pair of the tile's Metal4 power stripes (PDN_VPITCH 50)",
-  "//": "crosses every macro (see pdn_cfg.tcl). The upper row is mirrored (FS) so both",
-  "//": "rows have their pins facing the channel between them.",
+  "//": "uFPGA: three tile hard macros (macros/tile, 4 CLBs each) in a row along the bottom,",
+  "//": "pins facing the channel above them, where the configuration logic sits.",
+  "//": "The macros are 62.4um wide on a 66.24um pitch (138 routing tracks), so every",
+  "//": "macro's pins sit on the routing grid and no macro edge cuts one of the tile's",
+  "//": "Metal4 power stripes (x = 12.88 / 16.98 + 50k, see pdn_cfg.tcl). The gaps between",
+  "//": "macros, and to the core's right edge, are narrower than the halos: no cell rows there.",
   "MACROS": {
-    "tlablab_ufpga_clb": {
+    "tlablab_ufpga_tile": {
       "instances": {
-        "clb_0": {
-          "location": [2.88, 98.28],
-          "orientation": "FS"
-        },
-        "clb_1": {
-          "location": [52.8, 98.28],
-          "orientation": "FS"
-        },
-        "clb_2": {
-          "location": [102.72, 98.28],
-          "orientation": "FS"
-        },
-        "clb_3": {
-          "location": [152.64, 98.28],
-          "orientation": "FS"
-        },
-        "clb_4": {
-          "location": [152.64, 3.78],
-          "orientation": "N"
-        },
-        "clb_5": {
-          "location": [102.72, 3.78],
-          "orientation": "N"
-        },
-        "clb_6": {
-          "location": [52.8, 3.78],
-          "orientation": "N"
-        },
-        "clb_7": {
-          "location": [2.88, 3.78],
-          "orientation": "N"
-        }
+        "tile_0": {"location": [2.88, 3.78], "orientation": "N"},
+        "tile_1": {"location": [69.12, 3.78], "orientation": "N"},
+        "tile_2": {"location": [135.36, 3.78], "orientation": "N"}
       },
-      "gds": [
-        "dir::../macros/clb/gds/tlablab_ufpga_clb.gds"
-      ],
-      "lef": [
-        "dir::../macros/clb/lef/tlablab_ufpga_clb.lef"
-      ],
-      "vh": [
-        "dir::../macros/clb/vh/tlablab_ufpga_clb.vh"
-      ],
-      "nl": [
-        "dir::../macros/clb/nl/tlablab_ufpga_clb.nl.v"
-      ],
-      "pnl": [
-        "dir::../macros/clb/pnl/tlablab_ufpga_clb.pnl.v"
-      ],
+      "gds": ["dir::../macros/tile/gds/tlablab_ufpga_tile.gds"],
+      "lef": ["dir::../macros/tile/lef/tlablab_ufpga_tile.lef"],
+      "vh": ["dir::../macros/tile/vh/tlablab_ufpga_tile.vh"],
+      "nl": ["dir::../macros/tile/nl/tlablab_ufpga_tile.nl.v"],
+      "pnl": ["dir::../macros/tile/pnl/tlablab_ufpga_tile.pnl.v"],
       "lib": {
-        "nom_fast_1p32V_m40C": [
-          "dir::../macros/clb/lib/nom_fast_1p32V_m40C/tlablab_ufpga_clb__nom_fast_1p32V_m40C.lib"
-        ],
-        "nom_slow_1p08V_125C": [
-          "dir::../macros/clb/lib/nom_slow_1p08V_125C/tlablab_ufpga_clb__nom_slow_1p08V_125C.lib"
-        ],
-        "nom_typ_1p20V_25C": [
-          "dir::../macros/clb/lib/nom_typ_1p20V_25C/tlablab_ufpga_clb__nom_typ_1p20V_25C.lib"
-        ]
+        "nom_fast_1p32V_m40C": ["dir::../macros/tile/lib/nom_fast_1p32V_m40C/tlablab_ufpga_tile__nom_fast_1p32V_m40C.lib"],
+        "nom_slow_1p08V_125C": ["dir::../macros/tile/lib/nom_slow_1p08V_125C/tlablab_ufpga_tile__nom_slow_1p08V_125C.lib"],
+        "nom_typ_1p20V_25C": ["dir::../macros/tile/lib/nom_typ_1p20V_25C/tlablab_ufpga_tile__nom_typ_1p20V_25C.lib"]
       },
       "spef": {
-        "nom_*": [
-          "dir::../macros/clb/spef/nom/tlablab_ufpga_clb.nom.spef"
-        ]
+        "nom_*": ["dir::../macros/tile/spef/nom/tlablab_ufpga_tile.nom.spef"]
       }
     }
   },
@@ -106,7 +60,7 @@
   "PDN_HORIZONTAL_HALO": 0,
   "PDN_VERTICAL_HALO": 0,
   "PDN_CFG": "dir::pdn_cfg.tcl",
-  "PDN_MACRO_CONNECTIONS": ["clb_.* VPWR VGND VPWR VGND"],
+  "PDN_MACRO_CONNECTIONS": ["tile_.* VPWR VGND VPWR VGND"],
 
   "//": "If you need a custom clock configuration, read the following documentation first:",
   "//": "https://tinytapeout.com/faq/#how-can-i-map-an-additional-external-clock-to-one-of-the-gpios",
