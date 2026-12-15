@@ -1,0 +1,35 @@
+{
+  "//": "LibreLane config to harden the CLB macro: run macros/clb/harden.sh",
+
+  "DESIGN_NAME": "tlablab_ufpga_clb",
+  "VERILOG_FILES": ["dir::../../src/tlablab_ufpga_clb.sv"],
+
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [0, 0, 38.4, 52.92],
+  "TOP_MARGIN_MULT": 1,
+  "BOTTOM_MARGIN_MULT": 1,
+  "LEFT_MARGIN_MULT": 8,
+  "RIGHT_MARGIN_MULT": 8,
+  "PL_TARGET_DENSITY_PCT": 75,
+
+  "//": "The config inputs are static: no need to buffer the ports",
+  "DESIGN_REPAIR_BUFFER_INPUT_PORTS": false,
+
+  "//": "All pins on the north edge, so a row of CLBs faces a routing channel",
+  "IO_PIN_ORDER_CFG": "dir::pin_order.cfg",
+  "ERRORS_ON_UNMATCHED_IO": "both",
+
+  "//": "No Metal4 in the macro: the tile's Metal4 PDN stripes pass over it",
+  "RT_MAX_LAYER": "Metal3",
+
+  "//": "Power: ring in the margins plus Metal3 straps, see pdn_cfg.tcl",
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND",
+  "PDN_CFG": "dir::pdn_cfg.tcl",
+
+  "RUN_KLAYOUT_XOR": false,
+  "MAGIC_DEF_LABELS": false
+}

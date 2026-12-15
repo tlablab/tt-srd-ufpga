@@ -5,7 +5,7 @@
 SIM ?= icarus
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.sv fpga_clb.sv
+PROJECT_SOURCES = project.sv tlablab_ufpga_clb.sv
 
 ifneq ($(GATES),yes)
 
@@ -31,6 +31,8 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+# The CLB hard macro is a black box in the netlist above: add its own netlist
+VERILOG_SOURCES += $(PWD)/../macros/clb/nl/tlablab_ufpga_clb.nl.v
 
 endif
 

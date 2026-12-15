@@ -1,0 +1,327 @@
+VERSION 5.7 ;
+  NOWIREEXTENSIONATPIN ON ;
+  DIVIDERCHAR "/" ;
+  BUSBITCHARS "[]" ;
+MACRO tlablab_ufpga_clb
+  CLASS BLOCK ;
+  FOREIGN tlablab_ufpga_clb ;
+  ORIGIN 0.000 0.000 ;
+  SIZE 38.400 BY 52.920 ;
+  PIN VGND
+    DIRECTION INOUT ;
+    USE GROUND ;
+    PORT
+      LAYER Metal3 ;
+        RECT 0.640 0.580 37.760 1.580 ;
+    END
+    PORT
+      LAYER Metal3 ;
+        RECT 0.640 51.340 37.760 52.340 ;
+    END
+    PORT
+      LAYER Metal3 ;
+        RECT 0.640 26.180 37.760 27.780 ;
+    END
+  END VGND
+  PIN VPWR
+    DIRECTION INOUT ;
+    USE POWER ;
+    PORT
+      LAYER Metal3 ;
+        RECT 2.240 2.180 36.160 3.180 ;
+    END
+    PORT
+      LAYER Metal3 ;
+        RECT 2.240 49.740 36.160 50.740 ;
+    END
+    PORT
+      LAYER Metal3 ;
+        RECT 0.640 22.980 37.760 24.580 ;
+    END
+  END VPWR
+  PIN cfg_d[0]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 15.640 52.520 16.040 52.920 ;
+    END
+  END cfg_d[0]
+  PIN cfg_d[10]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 25.240 52.520 25.640 52.920 ;
+    END
+  END cfg_d[10]
+  PIN cfg_d[11]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 26.200 52.520 26.600 52.920 ;
+    END
+  END cfg_d[11]
+  PIN cfg_d[12]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 27.160 52.520 27.560 52.920 ;
+    END
+  END cfg_d[12]
+  PIN cfg_d[13]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 28.120 52.520 28.520 52.920 ;
+    END
+  END cfg_d[13]
+  PIN cfg_d[14]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 29.080 52.520 29.480 52.920 ;
+    END
+  END cfg_d[14]
+  PIN cfg_d[15]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 30.040 52.520 30.440 52.920 ;
+    END
+  END cfg_d[15]
+  PIN cfg_d[16]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 31.000 52.520 31.400 52.920 ;
+    END
+  END cfg_d[16]
+  PIN cfg_d[1]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 16.600 52.520 17.000 52.920 ;
+    END
+  END cfg_d[1]
+  PIN cfg_d[2]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 17.560 52.520 17.960 52.920 ;
+    END
+  END cfg_d[2]
+  PIN cfg_d[3]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 18.520 52.520 18.920 52.920 ;
+    END
+  END cfg_d[3]
+  PIN cfg_d[4]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 19.480 52.520 19.880 52.920 ;
+    END
+  END cfg_d[4]
+  PIN cfg_d[5]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 20.440 52.520 20.840 52.920 ;
+    END
+  END cfg_d[5]
+  PIN cfg_d[6]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 21.400 52.520 21.800 52.920 ;
+    END
+  END cfg_d[6]
+  PIN cfg_d[7]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 22.360 52.520 22.760 52.920 ;
+    END
+  END cfg_d[7]
+  PIN cfg_d[8]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 23.320 52.520 23.720 52.920 ;
+    END
+  END cfg_d[8]
+  PIN cfg_d[9]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.180700 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 24.280 52.520 24.680 52.920 ;
+    END
+  END cfg_d[9]
+  PIN cfg_we
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.566800 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 14.680 52.520 15.080 52.920 ;
+    END
+  END cfg_we
+  PIN clk
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.241800 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 11.800 52.520 12.200 52.920 ;
+    END
+  END clk
+  PIN hold
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.406900 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 13.720 52.520 14.120 52.920 ;
+    END
+  END hold
+  PIN in[0]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 1.279200 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 6.040 52.520 6.440 52.920 ;
+    END
+  END in[0]
+  PIN in[1]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 1.046500 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 7.000 52.520 7.400 52.920 ;
+    END
+  END in[1]
+  PIN in[2]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 1.450800 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 7.960 52.520 8.360 52.920 ;
+    END
+  END in[2]
+  PIN in[3]
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.406900 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 8.920 52.520 9.320 52.920 ;
+    END
+  END in[3]
+  PIN out
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    ANTENNADIFFAREA 0.708600 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 9.880 52.520 10.280 52.920 ;
+    END
+  END out
+  PIN q
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    ANTENNADIFFAREA 0.708600 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 10.840 52.520 11.240 52.920 ;
+    END
+  END q
+  PIN rst_n
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    ANTENNAGATEAREA 0.327600 ;
+    PORT
+      LAYER Metal2 ;
+        RECT 12.760 52.520 13.160 52.920 ;
+    END
+  END rst_n
+  OBS
+      LAYER GatPoly ;
+        RECT 3.840 3.630 34.560 49.290 ;
+      LAYER Metal1 ;
+        RECT 0.640 3.560 37.760 49.360 ;
+      LAYER Metal2 ;
+        RECT 0.640 52.310 5.830 52.600 ;
+        RECT 6.650 52.310 6.790 52.600 ;
+        RECT 7.610 52.310 7.750 52.600 ;
+        RECT 8.570 52.310 8.710 52.600 ;
+        RECT 9.530 52.310 9.670 52.600 ;
+        RECT 10.490 52.310 10.630 52.600 ;
+        RECT 11.450 52.310 11.590 52.600 ;
+        RECT 12.410 52.310 12.550 52.600 ;
+        RECT 13.370 52.310 13.510 52.600 ;
+        RECT 14.330 52.310 14.470 52.600 ;
+        RECT 15.290 52.310 15.430 52.600 ;
+        RECT 16.250 52.310 16.390 52.600 ;
+        RECT 17.210 52.310 17.350 52.600 ;
+        RECT 18.170 52.310 18.310 52.600 ;
+        RECT 19.130 52.310 19.270 52.600 ;
+        RECT 20.090 52.310 20.230 52.600 ;
+        RECT 21.050 52.310 21.190 52.600 ;
+        RECT 22.010 52.310 22.150 52.600 ;
+        RECT 22.970 52.310 23.110 52.600 ;
+        RECT 23.930 52.310 24.070 52.600 ;
+        RECT 24.890 52.310 25.030 52.600 ;
+        RECT 25.850 52.310 25.990 52.600 ;
+        RECT 26.810 52.310 26.950 52.600 ;
+        RECT 27.770 52.310 27.910 52.600 ;
+        RECT 28.730 52.310 28.870 52.600 ;
+        RECT 29.690 52.310 29.830 52.600 ;
+        RECT 30.650 52.310 30.790 52.600 ;
+        RECT 31.610 52.310 37.760 52.600 ;
+        RECT 0.640 0.580 37.760 52.310 ;
+      LAYER Metal3 ;
+        RECT 5.135 27.990 33.745 49.240 ;
+        RECT 5.135 24.790 33.745 25.970 ;
+        RECT 5.135 12.920 33.745 22.770 ;
+  END
+END tlablab_ufpga_clb
+END LIBRARY
+

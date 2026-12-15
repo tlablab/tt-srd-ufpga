@@ -7,16 +7,17 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
-# Must match src/project.sv and src/fpga_clb.sv
+# Must match src/project.sv and src/tlablab_ufpga_clb.sv
 N_CLB = 8
 K = 4
 LUT_BITS = 1 << K
 CFG_BITS = LUT_BITS + 1
-CHAIN_BITS = N_CLB * CFG_BITS
 
 CFG_EN = 1 << 0  # uio_in[0]
 CFG_DATA = 1 << 1  # uio_in[1]
 CFG_OUT = 1 << 2  # uio_out[2]
+CFG_WE = 1 << 3  # uio_in[3]
+CFG_ADDR_SHIFT = 4  # uio_in[6:4]
 
 
 # ------------------------------------------------------------------------------
@@ -33,29 +34,42 @@ def lut_init(func):
 
 
 def clb_cfg(func, ff_en=False):
+    """One CLB's 17-bit configuration frame."""
     return (int(ff_en) << LUT_BITS) | lut_init(func)
 
 
-def bitstream(clb_cfgs):
-    """Pack per-CLB config words (CLB 0 first) into one chain word."""
-    assert len(clb_cfgs) == N_CLB
-    bs = 0
-    for i, word in enumerate(clb_cfgs):
-        bs |= word << (i * CFG_BITS)
-    return bs
+def cfg_out(dut):
+    """CFG_OUT, reading X (frame register not loaded yet) as 0."""
+    return dut.uio_out.value.binstr[7 - 2] == "1"
 
 
-async def load(dut, bs):
-    """Shift a bitstream in MSB-first. Returns the bits shifted out (old contents)."""
-    old = 0
-    for n in reversed(range(CHAIN_BITS)):
+async def shift_frame(dut, frame):
+    """Shift a 17-bit frame into the frame register, MSB first."""
+    for n in reversed(range(CFG_BITS)):
         await FallingEdge(dut.clk)
-        # binstr is MSB-first; the chain is X until loaded the first time
-        old = (old << 1) | (dut.uio_out.value.binstr[7 - 2] == "1")
-        dut.uio_in.value = CFG_EN | (CFG_DATA if (bs >> n) & 1 else 0)
+        dut.uio_in.value = CFG_EN | (CFG_DATA if (frame >> n) & 1 else 0)
+
+
+async def write_frame(dut, addr):
+    """Write the frame register into CLB addr, then give the idle clock."""
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = CFG_EN | CFG_WE | (addr << CFG_ADDR_SHIFT)
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = CFG_EN  # idle: the latch closes on this clock
+
+
+async def load_clb(dut, addr, frame):
+    await shift_frame(dut, frame)
+    await write_frame(dut, addr)
+
+
+async def load(dut, frames):
+    """Configure every CLB (frames[i] for CLB i), then leave config mode."""
+    assert len(frames) == N_CLB
+    for addr, frame in enumerate(frames):
+        await load_clb(dut, addr, frame)
     await FallingEdge(dut.clk)
     dut.uio_in.value = 0
-    return old
 
 
 async def reset(dut):
@@ -88,6 +102,25 @@ async def test_io_enables(dut):
 
 
 @cocotb.test()
+async def test_frame_register_scan(dut):
+    """CFG_OUT shows the frame register's MSB, so the shift chain can be checked."""
+    await setup(dut)
+
+    random.seed(1234)
+    first = random.getrandbits(CFG_BITS)
+    second = random.getrandbits(CFG_BITS)
+    await shift_frame(dut, first)
+
+    # Shifting the next frame in pushes the previous one out, MSB first
+    seen = 0
+    for n in reversed(range(CFG_BITS)):
+        await FallingEdge(dut.clk)
+        seen = (seen << 1) | cfg_out(dut)
+        dut.uio_in.value = CFG_EN | (CFG_DATA if (second >> n) & 1 else 0)
+    assert seen == first
+
+
+@cocotb.test()
 async def test_combinational(dut):
     """Each CLB gets a different combinational function of its 3 pin inputs."""
     await setup(dut)
@@ -102,10 +135,10 @@ async def test_combinational(dut):
         lambda a, b, c, q: b if a else c,  # mux
         lambda a, b, c, q: 1 - (a & b & c),
     ]
-    await load(dut, bitstream([clb_cfg(f) for f in funcs]))
+    await load(dut, [clb_cfg(f) for f in funcs])
     await reset(dut)  # clear registers that sampled the undefined power-up config
 
-    for ui in list(range(256)):
+    for ui in range(256):
         dut.ui_in.value = ui
         await Timer(1, units="us")
         expected = 0
@@ -116,16 +149,51 @@ async def test_combinational(dut):
 
 
 @cocotb.test()
-async def test_readback(dut):
-    """Bits shifted out of the chain are exactly what was shifted in before."""
+async def test_write_one_clb(dut):
+    """Writing one CLB leaves every other CLB's configuration untouched."""
     await setup(dut)
 
-    random.seed(1234)
-    first = random.getrandbits(CHAIN_BITS)
-    second = random.getrandbits(CHAIN_BITS)
-    await load(dut, first)
-    assert await load(dut, second) == first
-    assert await load(dut, 0) == second
+    zero = clb_cfg(lambda a, b, c, q: 0)
+    one = clb_cfg(lambda a, b, c, q: 1)
+    await load(dut, [zero] * N_CLB)
+    await reset(dut)
+    assert int(dut.uo_out.value) == 0
+
+    for addr in range(N_CLB):
+        await FallingEdge(dut.clk)
+        await load_clb(dut, addr, one)
+        await FallingEdge(dut.clk)
+        dut.uio_in.value = 0
+        await Timer(1, units="us")
+        assert int(dut.uo_out.value) == (1 << (addr + 1)) - 1, f"after writing CLB {addr}"
+
+
+@cocotb.test()
+async def test_shift_ignored_after_write(dut):
+    """Data shifted on the clock after a write is dropped (latch hold protection)."""
+    await setup(dut)
+
+    one = clb_cfg(lambda a, b, c, q: 1)
+    await load(dut, [clb_cfg(lambda a, b, c, q: 0)] * N_CLB)
+
+    # Write CLB0 with all-ones, then immediately try to shift a 0 in
+    await shift_frame(dut, one)
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = CFG_EN | CFG_WE
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = CFG_EN  # this shift must be ignored
+    await FallingEdge(dut.clk)
+    dut.uio_in.value = 0
+    await Timer(1, units="us")
+    assert int(dut.uo_out.value) & 1 == 1
+
+    # The frame register still holds exactly the frame that was written
+    seen = 0
+    for _ in range(CFG_BITS):
+        await FallingEdge(dut.clk)
+        seen = (seen << 1) | cfg_out(dut)
+        dut.uio_in.value = CFG_EN
+    assert seen == one
 
 
 @cocotb.test()
@@ -133,9 +201,9 @@ async def test_shift_register(dut):
     """Registered CLBs chained through the q ring form an 8-bit shift register."""
     await setup(dut)
 
-    cfgs = [clb_cfg(lambda a, b, c, q: a, ff_en=True)]  # CLB0 samples ui_in[0]
-    cfgs += [clb_cfg(lambda a, b, c, q: q, ff_en=True)] * (N_CLB - 1)  # others take q[i-1]
-    await load(dut, bitstream(cfgs))
+    frames = [clb_cfg(lambda a, b, c, q: a, ff_en=True)]  # CLB0 samples ui_in[0]
+    frames += [clb_cfg(lambda a, b, c, q: q, ff_en=True)] * (N_CLB - 1)  # others take q[i-1]
+    await load(dut, frames)
     # Config is undefined at power-up, so the registers may have captured
     # garbage before it was loaded: reset them now.
     await reset(dut)
@@ -162,17 +230,17 @@ async def test_shift_register(dut):
 
 @cocotb.test()
 async def test_registers_hold_during_config(dut):
-    """User registers must not clock while cfg_en is high."""
+    """User registers must not clock while CFG_EN is high."""
     await setup(dut)
 
     # Registered constant 0 everywhere, then clear the registers
-    await load(dut, bitstream([clb_cfg(lambda a, b, c, q: 0, ff_en=True)] * N_CLB))
+    await load(dut, [clb_cfg(lambda a, b, c, q: 0, ff_en=True)] * N_CLB)
     await reset(dut)
     assert int(dut.uo_out.value) == 0
 
     # Load registered constant 1: registers must stay 0 for the whole load
-    await load(dut, bitstream([clb_cfg(lambda a, b, c, q: 1, ff_en=True)] * N_CLB))
-    # The first clock after cfg_en drops loads the registers
+    await load(dut, [clb_cfg(lambda a, b, c, q: 1, ff_en=True)] * N_CLB)
+    # The first clock after CFG_EN drops loads the registers
     assert int(dut.uo_out.value) == 0
     await FallingEdge(dut.clk)
     assert int(dut.uo_out.value) == 0xFF

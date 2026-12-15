@@ -2,7 +2,8 @@
 
 # uFPGA — a micro FPGA for Tiny Tapeout
 
-A small FPGA fabric that fits in a single Tiny Tapeout tile.
+A small FPGA fabric that fits in a single Tiny Tapeout tile: eight LUT4 logic blocks (CLBs), each a
+hard macro, placed in a 4x2 grid. Each CLB keeps its configuration in latches.
 
 - [Read the documentation for project](docs/info.md)
 
@@ -10,12 +11,30 @@ A small FPGA fabric that fits in a single Tiny Tapeout tile.
 
 | Path | What |
 | --- | --- |
-| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pin mapping, config chain, fabric |
-| `src/fpga_clb.sv` | One configurable logic block (LUT4 + optional register) |
+| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pins, frame register, CLB instances |
+| `src/tlablab_ufpga_clb.sv` | One CLB (LUT4 + optional register, 17 config latches), hardened as a macro |
+| `src/config.json` | Tile build config: macro grid placement (`MACROS`) and power settings |
+| `src/pdn_cfg.tcl` | Tile power grid: connects the tile's Metal4 stripes to the CLB macros |
+| `macros/clb/` | CLB macro: build config (`config.json`, `pdn_cfg.tcl`, `pin_order.cfg`), `harden.sh`, and the built views (GDS, LEF, netlists, timing) |
 | `test/` | cocotb testbench (`tb.sv`, `test.py`) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
 
-When adding a source file, list it in both `info.yaml` (`source_files`) and `test/Makefile` (`PROJECT_SOURCES`).
+`src/tlablab_ufpga_clb.sv` is not in `info.yaml`'s `source_files`: the tile build uses the hardened macro from
+`macros/clb/` instead. RTL simulation uses the source (`PROJECT_SOURCES` in `test/Makefile`).
+
+## Changing the CLB
+
+The tile build does not rebuild the macro. After changing `src/tlablab_ufpga_clb.sv` (or anything in
+`macros/clb/`), rebuild it and commit the new views:
+
+```sh
+pip install librelane==3.1.0rc1   # the version the GDS action uses for ihp-sg13cmos5l; needs Docker
+./macros/clb/harden.sh
+```
+
+If the macro's size or pins change, check the grid positions in `src/config.json`: every macro must be crossed by
+a pair of the tile's Metal4 power stripes (x = 12.88 + 50k um), and the column spacing must stay a multiple of
+0.48 um so the pins line up with the routing tracks.
 
 ## Running the tests
 
@@ -28,6 +47,9 @@ cd test && make
 ```
 
 Waveforms are written to `test/tb.fst` (open with GTKWave or Surfer).
+
+The gate-level test (`make GATES=yes`, run by the GDS action) needs Icarus Verilog 13: version 12 cannot
+simulate the PDK's flip-flop models.
 
 ## What is Tiny Tapeout?
 
