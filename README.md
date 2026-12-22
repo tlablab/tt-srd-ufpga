@@ -2,8 +2,10 @@
 
 # uFPGA — a micro FPGA for Tiny Tapeout
 
-A small FPGA fabric that fits in a single Tiny Tapeout tile: twelve LUT4 logic blocks (CLBs) with programmable
-inputs, built as three hard macros of four CLBs. Each CLB keeps its configuration in latches.
+A small FPGA fabric that fits in a single Tiny Tapeout tile: 57 LUT4 logic blocks (CLBs) with programmable inputs.
+Every CLB is a hard macro of its own, and a 3 x 19 grid of them fills the tile. The CLBs are built from four custom
+cells that merge the configuration bits with the multiplexers they drive. The custom cells pass DRC, LVS and SPICE
+simulation, but have not been tested in silicon.
 
 - [Read the documentation for project](docs/info.md)
 
@@ -11,33 +13,51 @@ inputs, built as three hard macros of four CLBs. Each CLB keeps its configuratio
 
 | Path | What |
 | --- | --- |
-| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: pins, frame register, write strobes, output select, tile instances |
-| `src/tlablab_ufpga_tile.sv` | Four CLBs and their input routing; hardened as a macro |
-| `src/tlablab_ufpga_clb.sv` | One CLB: input multiplexers, LUT4, optional register, 25 config latches |
-| `src/tlablab_ufpga_mux4.sv` | 4:1 multiplexer: the PDK mux4 cell in synthesis, a behavioural model in simulation |
-| `src/config.json` | Tile build config: macro placement (`MACROS`) and power settings |
-| `src/pdn_cfg.tcl` | Tile power grid: connects the tile's Metal4 stripes to the macros |
-| `macros/tile/` | Tile macro: build config (`config.json`, `pdn_cfg.tcl`, `pin_order.cfg`), `harden.sh`, and the built views (GDS, LEF, netlists, timing) |
+| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: the CLB array, config address decoder, buffers |
+| `src/tlablab_ufpga_array.sv` | The 57 CLBs and the connections between them; hardened as a macro |
+| `src/tlablab_ufpga_clb.sv` | One CLB: input multiplexers, LUT4, optional register, 25 config bits; hardened as a macro |
+| `src/config.json` | Tile build config, with the position of the array and of every cell (written by `macros/array/place_glue.py`) |
+| `src/pdn_cfg.tcl` | Tile power grid |
+| `macros/cells/` | Custom cells: views (GDS, LEF, timing, SPICE, Verilog models) and the scripts that generate and check them (`src/`) |
+| `macros/clb/` | CLB macro: placement and build config (`gen_floorplan.py`), LEF abstract (`gen_lef.py`), `harden.sh`, and the built views |
+| `macros/array/` | Array macro: wiring and build config (`gen_array.py`), LEF abstract (`gen_lef.py`), `harden.sh`, the built views, and the placement of the tile's cells (`place_glue.py`) |
 | `test/` | cocotb testbench (`tb.sv`, `test.py`, with a Python model of the fabric) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
 
 Only `src/project.sv` is in `info.yaml`'s `source_files`: the tile build uses the hardened macro from
-`macros/tile/` for the rest. RTL simulation uses all the sources (`PROJECT_SOURCES` in `test/Makefile`).
+`macros/array/` for the rest. RTL simulation uses all the sources (`PROJECT_SOURCES` in `test/Makefile`).
+
+## How it fits
+
+- Rows 0-37 of the tile hold 19 rows of CLBs, two cell rows each, in 3 columns. CLBs abut on all sides.
+- Row 38, next to the pins, holds the address decoder and the buffers: 70 standard cells.
+- There are three levels: CLB, array of 57 CLBs, tile. The router could not finish the wiring between the CLBs, which
+  have hardly any space between them, so `macros/array/gen_array.py` draws it on tracks that every CLB keeps free. The
+  router only does the inside of a CLB, and row 38.
+- Each column has one VGND and one VPWR stripe on Metal4. The stripes belong to the tile's power grid.
+- Nothing is placed or resized automatically: the positions are the result of two annealing runs, one for the cells in
+  a CLB (`macros/clb/gen_floorplan.py` has the result) and one for row 38 (`macros/array/place_glue.py`).
 
 ## Changing the fabric
 
-The tile build does not rebuild the macro. After changing `src/tlablab_ufpga_tile.sv`, `_clb.sv` or `_mux4.sv`
-(or anything in `macros/tile/`), rebuild it and commit the new views:
+The tile build does not rebuild the macros. After changing a custom cell, `src/tlablab_ufpga_clb.sv` or
+`macros/clb/gen_floorplan.py`, rebuild the CLB, then the array, and commit the new views:
 
 ```sh
 pip install librelane==3.1.0rc1   # the version the GDS action uses for ihp-sg13cmos5l; needs Docker
-./macros/tile/harden.sh
+./macros/clb/harden.sh
+./macros/array/harden.sh
 ```
 
-If the macro's size or pins change, check the placement in `src/config.json`: no macro edge may cut one of the
-tile's Metal4 power stripes (x = 12.88 / 16.98 + 50k um, 2.1 um wide), macro x positions must stay
-2.88 + a multiple of 0.48 um so the pins line up with the routing tracks, and gaps between macros should be
-narrower than the halos (4 um) so no slivers of cell rows are left in them.
+After changing `src/tlablab_ufpga_array.sv` or `macros/array/gen_array.py`, only the second one is needed.
+
+After changing the cells of row 38 in `src/project.sv`, build the tile once for its netlist (it may fail after
+synthesis), run `python3 macros/array/place_glue.py` (needs g++), then `macros/array/harden.sh`: the placement also
+chooses where the array's pins are.
+
+After a tile build, also run `python3 macros/array/check_stripes.py runs/wokwi/final/def/tt_um_tlablab_ufpga.def`. A pin
+of the array too close to a power stripe makes the flow leave out parts of the power grid, and none of its own checks
+notice.
 
 ## Running the tests
 

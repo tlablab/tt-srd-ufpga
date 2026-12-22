@@ -1,0 +1,391 @@
+{
+  "//": "LibreLane config to harden one CLB. Written by gen_floorplan.py: edit that, then run harden.sh",
+  "meta": {
+    "version": 2,
+    "flow": "Classic",
+    "substituting_steps": {
+      "OpenROAD.DetailedPlacement": null
+    }
+  },
+  "//0": "The placement below is already legal. Detailed placement would undo the mirroring that makes neighbouring cells line up",
+  "DESIGN_NAME": "tlablab_ufpga_clb",
+  "VERILOG_FILES": [
+    "dir::../../src/tlablab_ufpga_clb.sv"
+  ],
+  "EXTRA_LEFS": [
+    "dir::../cells/lef/tlablab_ufpga_cells.lef"
+  ],
+  "EXTRA_GDS": [
+    "dir::../cells/gds/tlablab_ufpga_cells.gds"
+  ],
+  "EXTRA_VERILOG_MODELS": [
+    "dir::../cells/verilog/tlablab_ufpga_cells.v"
+  ],
+  "EXTRA_SPICE_MODELS": [
+    "dir::../cells/spice/tlablab_ufpga_cells.spice"
+  ],
+  "//1": "Per corner on purpose: EXTRA_LIBS would load one corner's timing into all of them",
+  "CELL_LIBS": {
+    "*_typ_1p20V_25C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_typ_1p20V_25C.lib"
+    ],
+    "*_slow_1p08V_125C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_slow_1p08V_125C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_slow_1p08V_125C.lib"
+    ],
+    "*_fast_1p32V_m40C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_fast_1p32V_m40C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_fast_1p32V_m40C.lib"
+    ]
+  },
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [
+    0,
+    0,
+    65.28,
+    7.56
+  ],
+  "FP_FLIP_SITES": [
+    "CoreSite"
+  ],
+  "TOP_MARGIN_MULT": 0,
+  "BOTTOM_MARGIN_MULT": 0,
+  "LEFT_MARGIN_MULT": 0,
+  "RIGHT_MARGIN_MULT": 0,
+  "//2": "Fixed placement: nothing is moved, resized or buffered",
+  "MANUAL_GLOBAL_PLACEMENTS": {
+    "u_imux1": {
+      "location": [
+        0,
+        0
+      ],
+      "orientation": "S"
+    },
+    "u_lut_hi": {
+      "location": [
+        10.56,
+        0
+      ],
+      "orientation": "N"
+    },
+    "u_wlb0a": {
+      "location": [
+        22.08,
+        0
+      ],
+      "orientation": "FS"
+    },
+    "u_imux3": {
+      "location": [
+        23.52,
+        0
+      ],
+      "orientation": "S"
+    },
+    "u_lutmux": {
+      "location": [
+        34.08,
+        0
+      ],
+      "orientation": "FS"
+    },
+    "u_imux2": {
+      "location": [
+        40.32,
+        0
+      ],
+      "orientation": "FS"
+    },
+    "u_wlb1b": {
+      "location": [
+        50.88,
+        0
+      ],
+      "orientation": "FS"
+    },
+    "u_in0b": {
+      "location": [
+        52.32,
+        0
+      ],
+      "orientation": "FS"
+    },
+    "u_lut_lo": {
+      "location": [
+        53.76,
+        0
+      ],
+      "orientation": "FN"
+    },
+    "u_imux0": {
+      "location": [
+        0,
+        3.78
+      ],
+      "orientation": "FN"
+    },
+    "u_wlb1a": {
+      "location": [
+        22.56,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_wlb2a": {
+      "location": [
+        24,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_wl0": {
+      "location": [
+        25.44,
+        3.78
+      ],
+      "orientation": "FN"
+    },
+    "u_wl2": {
+      "location": [
+        27.36,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_wl1": {
+      "location": [
+        29.28,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_ff": {
+      "location": [
+        31.2,
+        3.78
+      ],
+      "orientation": "FN"
+    },
+    "u_wlb2b": {
+      "location": [
+        44.16,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_omux": {
+      "location": [
+        45.6,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_wlb0b": {
+      "location": [
+        50.88,
+        3.78
+      ],
+      "orientation": "N"
+    },
+    "u_in1b": {
+      "location": [
+        52.32,
+        3.78
+      ],
+      "orientation": "N"
+    }
+  },
+  "PL_TARGET_DENSITY_PCT": 99,
+  "PL_OPTIMIZE_MIRRORING": false,
+  "RUN_CTS": false,
+  "RUN_POST_GPL_DESIGN_REPAIR": false,
+  "RUN_POST_CTS_RESIZER_TIMING": false,
+  "RUN_ANTENNA_REPAIR": false,
+  "DRT_ANTENNA_REPAIR_ITERS": 0,
+  "RUN_TAP_ENDCAP_INSERTION": false,
+  "DESIGN_REPAIR_BUFFER_INPUT_PORTS": false,
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": false,
+  "FP_DEF_TEMPLATE": "dir::pins.def",
+  "RT_MAX_LAYER": "Metal4",
+  "GRT_ALLOW_CONGESTION": true,
+  "DRT_OPT_ITERS": 64,
+  "ROUTING_OBSTRUCTIONS": [
+    [
+      "Metal4",
+      3.6,
+      0,
+      6.18,
+      7.56
+    ],
+    [
+      "Metal4",
+      55.44,
+      0,
+      58.02,
+      7.56
+    ],
+    [
+      "Metal2",
+      3.6,
+      3.3,
+      6.18,
+      4.26
+    ],
+    [
+      "Metal2",
+      55.44,
+      0,
+      58.02,
+      0.48
+    ],
+    [
+      "Metal2",
+      55.44,
+      7.08,
+      58.02,
+      7.56
+    ],
+    [
+      "Metal3",
+      3.6,
+      3.3,
+      6.18,
+      4.26
+    ],
+    [
+      "Metal3",
+      55.44,
+      0,
+      58.02,
+      0.48
+    ],
+    [
+      "Metal3",
+      55.44,
+      7.08,
+      58.02,
+      7.56
+    ],
+    [
+      "Metal4",
+      9.5,
+      0,
+      9.7,
+      7.56
+    ],
+    [
+      "Metal4",
+      8.54,
+      0,
+      8.74,
+      7.56
+    ],
+    [
+      "Metal4",
+      9.02,
+      0,
+      9.22,
+      7.56
+    ],
+    [
+      "Metal4",
+      41.66,
+      0,
+      41.86,
+      7.56
+    ],
+    [
+      "Metal4",
+      42.14,
+      0,
+      42.34,
+      7.56
+    ],
+    [
+      "Metal4",
+      42.62,
+      0,
+      42.82,
+      7.56
+    ],
+    [
+      "Metal4",
+      31.1,
+      0,
+      31.3,
+      7.56
+    ],
+    [
+      "Metal4",
+      31.58,
+      0,
+      31.78,
+      7.56
+    ],
+    [
+      "Metal4",
+      32.06,
+      0,
+      32.26,
+      7.56
+    ],
+    [
+      "Metal4",
+      32.54,
+      0,
+      32.74,
+      7.56
+    ],
+    [
+      "Metal4",
+      9.98,
+      0,
+      10.18,
+      7.56
+    ],
+    [
+      "Metal4",
+      40.22,
+      0,
+      40.42,
+      7.56
+    ],
+    [
+      "Metal4",
+      40.7,
+      0,
+      40.9,
+      7.56
+    ],
+    [
+      "Metal4",
+      33.5,
+      0,
+      33.7,
+      7.56
+    ],
+    [
+      "Metal4",
+      33.98,
+      0,
+      34.18,
+      7.56
+    ],
+    [
+      "Metal4",
+      34.46,
+      0,
+      34.66,
+      7.56
+    ]
+  ],
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND",
+  "PDN_CFG": "dir::pdn_cfg.tcl",
+  "RUN_KLAYOUT_XOR": false,
+  "MAGIC_DEF_LABELS": false,
+  "ERROR_ON_PDN_VIOLATIONS": false
+}

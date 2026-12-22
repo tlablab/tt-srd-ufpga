@@ -5,13 +5,14 @@
 SIM ?= icarus
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.sv tlablab_ufpga_tile.sv tlablab_ufpga_clb.sv tlablab_ufpga_mux4.sv
+PROJECT_SOURCES = project.sv tlablab_ufpga_array.sv tlablab_ufpga_clb.sv
 
 ifneq ($(GATES),yes)
 
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
+VERILOG_SOURCES += $(PWD)/../macros/cells/verilog/tlablab_ufpga_cells.v
 
 else
 
@@ -31,8 +32,10 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
-# The tile hard macro is a black box in the netlist above: add its own netlist
-VERILOG_SOURCES += $(PWD)/../macros/tile/nl/tlablab_ufpga_tile.nl.v
+# The array hard macro is a black box in the netlist above: add its netlist, that of the CLB macro in it, and the models of the custom cells
+VERILOG_SOURCES += $(PWD)/../macros/array/nl/tlablab_ufpga_array.nl.v
+VERILOG_SOURCES += $(PWD)/../macros/clb/nl/tlablab_ufpga_clb.nl.v
+VERILOG_SOURCES += $(PWD)/../macros/cells/verilog/tlablab_ufpga_cells.v
 
 endif
 

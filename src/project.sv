@@ -4,38 +4,50 @@
  *
  * uFPGA: a micro FPGA fabric for a single Tiny Tapeout tile.
  *
- * Twelve LUT4 CLBs with programmable inputs, in three tile macros of four
- * (tlablab_ufpga_tile, see that file for the routing). Each CLB keeps its 25
- * configuration bits in latches, written one frame (one CLB) at a time from a
- * 25-bit frame shift register.
+ * 57 LUT4 CLBs with programmable inputs (tlablab_ufpga_clb, one hard macro per
+ * CLB) in a 3 x 19 grid (tlablab_ufpga_array) that fills the tile, below one
+ * row of standard cells with input buffers and the config address decoder.
  *
- * Pins
- *   ui_in[7:0]   fabric inputs
- *   uo_out[7:0]  fabric outputs: uo_out[i] = out of CLB i, or of CLB i+4 if
- *                output select bit i is set
- *   uio_in[0]    CFG_EN    - 1: configuration mode (user registers hold)
- *   uio_in[1]    CFG_DATA  - frame bit, shifted in on each clk rising edge
- *   uio_out[2]   CFG_OUT   - last bit of the frame register (scan out)
- *   uio_in[3]    CFG_WE    - write the frame register to frame CFG_ADDR
- *   uio_in[7:4]  CFG_ADDR  - frame to write: 0-11 = CLB, 12 = output select
- *                            (frame bits 7:0), 13-14 = ignored, 15 = clear
+ * Fabric
+ *   The CLBs form one chain, n = 0..56. LUT input j of CLB n picks one of:
+ *     0: ui_in[2j]
+ *     1: ui_in[2j+1]
+ *     2: out of CLB n-1-j if it is in the same group of four (combinational if
+ *        that CLB is), otherwise q of CLB (n-1-j) mod 57
+ *     3: q of CLB (n-j) mod 57 (registered; j = 0 is the CLB's own register)
+ *   Group g is CLBs 4g..4g+3, CLB 56 is alone. Combinational paths stay in a
+ *   group and only run from lower to higher CLBs, so no configuration makes a
+ *   combinational loop and the longest path is 4 CLBs.
  *
- * Loading one frame (CFG_EN held high throughout):
- *   1. 25 clocks with CFG_WE=0: shift the frame in MSB first.
- *   2. 1 clock with CFG_WE=1 and CFG_ADDR set: the frame is written.
- *   3. 1 idle clock with CFG_WE=0: shifting is ignored on this clock so the
- *      latches close before the frame register changes.
+ * Pins, rst_n = 1 (run)
+ *   ui_in[7:0]             fabric inputs
+ *   {uio_out, uo_out}[g]   out of CLB 4g+3, the last one of group g (g = 0..13)
+ *   uio_out[6]             out of CLB 56
+ *   uio_out[7]             q of CLB 56
  *
- * Clearing: a write to address 15 (CFG_EN=1, CFG_WE=1, CFG_ADDR=15 for one
- * clock) clears every configuration bit: all LUTs output 0, all inputs and
- * outputs select source 0. The configuration is undefined at power-up.
+ * Pins, rst_n = 0 (configure; the user registers are held at 0)
+ *   uio_in[7:0]            address, uio is an input
+ *   ui_in[7:0]             data
+ *   clk = 1                writes the addressed config word
+ *   Address and data must be stable from before clk rises until after it has
+ *   fallen, and clk must be low when rst_n changes. A reset without writing is
+ *   a low pulse on rst_n with clk low, or with address 0xFF.
+ *
+ * Address: {row[3:0],         word[1:0], col[1:0]} for rows 0-15 (col = 0-2) and
+ *          {col[1:0], row-16, word[1:0], 2'b11}    for rows 16-18
+ *   CLB n is in column n / 19, row n % 19.
+ *   word 0: data = {lut[11:8],  lut[3:0]}
+ *   word 1: data = {lut[15:12], lut[7:4]}, ff_en = 0
+ *   word 3: data = {lut[15:12], lut[7:4]}, ff_en = 1
+ *   word 2: data[2j] = source of LUT input j, bit 1; data[2j+1] = bit 0
+ * The configuration is undefined at power-up.
  */
 
 `default_nettype none
 
 module tt_um_tlablab_ufpga (
 `ifdef USE_POWER_PINS
-    // Defined only by LibreLane, to connect the tile macros' power pins
+    // Defined only by LibreLane, to connect the array's power pins
     inout  wire       VPWR,
     inout  wire       VGND,
 `endif
@@ -49,122 +61,128 @@ module tt_um_tlablab_ufpga (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  localparam int N_CLB    = 12;
-  localparam int N_FRAME  = N_CLB + 1;  // CLBs + output select
-  localparam int CFG_BITS = 25;
+  localparam int N_COL = 3;
+  localparam int N_ROW = 19;
 
   // ---------------------------------------------------------------------------
-  // Pin mapping
+  // Buffers for the nets that go to every CLB, and the config address decoder
   // ---------------------------------------------------------------------------
-  logic       cfg_en, cfg_data, cfg_we;
-  logic [3:0] cfg_addr;
+  // One active-low line per row, and one per column and word. Only the word
+  // lines carry the write pulse, and each of them is a single gate with inputs
+  // that are stable while clk is high, so they are free of glitches.
+  wire [7:0]       ui;         // fabric inputs, and config data
+  wire             ff_en;      // config data: 9th bit of word 1
+  wire             clb_clk;
+  wire             clb_rst_n;
+  wire [N_ROW-1:0] row_n;
+  wire [8:0]       word_n;     // 3 per column
 
-  assign cfg_en   = uio_in[0];
-  assign cfg_data = uio_in[1];
-  assign cfg_we   = uio_in[3];
-  assign cfg_addr = uio_in[7:4];
+`ifndef SYNTHESIS
+  assign ui        = ui_in;
+  assign ff_en     = uio_in[3];
+  assign clb_clk   = clk;
+  assign clb_rst_n = rst_n;
+  assign uio_oe    = {8{rst_n}};
 
-  logic [CFG_BITS-1:0] frame;
+  wire       top_rows = &uio_in[1:0];  // rows 16-18
+  wire [1:0] col      = top_rows ? uio_in[7:6] : uio_in[1:0];
+  wire [1:0] word     = uio_in[3:2];
+  wire       write    = clk & ~rst_n;
 
-  assign uio_out = {5'b0, frame[CFG_BITS-1], 2'b0};
-  assign uio_oe  = 8'b0000_0100;
-
-  // ---------------------------------------------------------------------------
-  // Configuration: frame register, write strobes, clear
-  // ---------------------------------------------------------------------------
-  // One flip-flop per frame drives its latch enable, so the enable cannot glitch.
-  logic [N_FRAME-1:0] we_q;
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) we_q <= '0;
-    else        we_q <= (cfg_en && cfg_we) ? N_FRAME'(1) << cfg_addr : '0;
+  for (genvar r = 0; r < N_ROW; r++) begin : g_row
+    if (r < 16) assign row_n[r] = ~(~top_rows & (uio_in[7:4] == 4'(r)));
+    else        assign row_n[r] = ~(top_rows & (uio_in[5:4] == 2'(r)));
   end
 
-  // No shifting while a write is being issued or while a latch is still open,
-  // so the frame is stable until well after the latch enable has fallen.
-  logic shift;
-  assign shift = cfg_en && !cfg_we && !(|we_q);
-
-  always_ff @(posedge clk) begin
-    if (shift) frame <= {frame[CFG_BITS-2:0], cfg_data};
+  for (genvar c = 0; c < N_COL; c++) begin : g_col
+    assign word_n[3*c+0] = ~(write & (col == 2'(c)) & (word == 2'd0));
+    assign word_n[3*c+1] = ~(write & (col == 2'(c)) & word[0]);
+    assign word_n[3*c+2] = ~(write & (col == 2'(c)) & (word == 2'd2));
   end
+`else
+  // The same in cells of the one row above the CLBs: mapped by hand to fit, and
+  // placed by macros/array/place_glue.py
+  wire [7:0] a = {uio_in[1:0], uio_in[3:2], uio_in[7:4]};  // {col, word, row}
+  wire       a2_n, a3_n, a6_n, a7_n;
+  wire       top;             // rows 16-18
+  wire [3:0] lo;              // a[1:0] == n
+  wire [3:0] hi;              // a[3:2] == n, rows 0-15
+  wire [2:0] top_col_n;       // a[3:2] == n, rows 16-18
+  wire [2:0] col;
+  wire       word0, word2, write;
 
-  // Configuration clear (write to address 15), from a flip-flop so it cannot
-  // glitch either
-  logic cfg_clr_n;
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) cfg_clr_n <= 1'b1;
-    else        cfg_clr_n <= !(cfg_en && cfg_we && cfg_addr == 4'd15);
+  for (genvar i = 0; i < 8; i++) begin : g_buf
+    (* keep *) sg13cmos5l_buf_8 u_ui (.X(ui[i]), .A(ui_in[i]));
+    (* keep *) sg13cmos5l_buf_1 u_oe (.X(uio_oe[i]), .A(rst_n));
   end
+  (* keep *) sg13cmos5l_buf_8 u_clk (.X(clb_clk), .A(clk));
+  (* keep *) sg13cmos5l_buf_2 u_rst (.X(clb_rst_n), .A(rst_n));
+  (* keep *) sg13cmos5l_buf_2 u_ff_en (.X(ff_en), .A(a[5]));
 
-  // ---------------------------------------------------------------------------
-  // Fabric: tile macros (instance names are referenced by src/config.json)
-  // ---------------------------------------------------------------------------
-  logic [N_CLB-1:0] clb_out;
-  logic [N_CLB-1:0] clb_q;
+  (* keep *) sg13cmos5l_inv_1 u_a2_n (.Y(a2_n), .A(a[2]));
+  (* keep *) sg13cmos5l_inv_1 u_a3_n (.Y(a3_n), .A(a[3]));
+  (* keep *) sg13cmos5l_inv_1 u_a6_n (.Y(a6_n), .A(a[6]));
+  (* keep *) sg13cmos5l_inv_1 u_a7_n (.Y(a7_n), .A(a[7]));
+  (* keep *) sg13cmos5l_and2_1 u_top (.X(top), .A(a[7]), .B(a[6]));
 
-  // Per-tile routing ports, see tlablab_ufpga_tile.sv
-  logic [23:0] u;   // 8 per tile
-  logic [11:0] qx;  // 4 per tile: the registers of the previous tile
+  (* keep *) sg13cmos5l_nor2_1  u_lo0 (.Y(lo[0]), .A(a[1]), .B(a[0]));
+  (* keep *) sg13cmos5l_nor2b_1 u_lo1 (.Y(lo[1]), .A(a[1]), .B_N(a[0]));
+  (* keep *) sg13cmos5l_nor2b_1 u_lo2 (.Y(lo[2]), .A(a[0]), .B_N(a[1]));
+  (* keep *) sg13cmos5l_and2_1  u_lo3 (.X(lo[3]), .A(a[1]), .B(a[0]));
+  (* keep *) sg13cmos5l_nor3_1  u_hi0 (.Y(hi[0]), .A(a[3]), .B(a[2]), .C(top));
+  (* keep *) sg13cmos5l_nor3_1  u_hi1 (.Y(hi[1]), .A(a[3]), .B(a2_n), .C(top));
+  (* keep *) sg13cmos5l_nor3_1  u_hi2 (.Y(hi[2]), .A(a3_n), .B(a[2]), .C(top));
+  (* keep *) sg13cmos5l_nor3_1  u_hi3 (.Y(hi[3]), .A(a3_n), .B(a2_n), .C(top));
 
-  for (genvar t = 0; t < 3; t++) begin : g_tile_wiring
-    localparam int K = 4 * t;  // first CLB of this tile
-
-    for (genvar i = 0; i < 8; i++) begin : g_u
-      assign u[8*t+i] = ui_in[(K+i)%8];
+  for (genvar r = 0; r < N_ROW; r++) begin : g_row
+    if (r < 16) begin : g_hi
+      (* keep *) sg13cmos5l_nand2_1 u_row (.Y(row_n[r]), .A(lo[r%4]), .B(hi[r/4]));
+    end else begin : g_top
+      (* keep *) sg13cmos5l_nand2_1 u_row (.Y(row_n[r]), .A(lo[r%4]), .B(top));
     end
-
-    for (genvar m = 0; m < 4; m++) begin : g_qx
-      assign qx[4*t+m] = clb_q[(K-1-m+N_CLB)%N_CLB];
-    end
   end
 
-  tlablab_ufpga_tile tile_0 (
-`ifdef USE_POWER_PINS
-      .VPWR(VPWR), .VGND(VGND),
-`endif
-      .clk(clk), .rst_n(rst_n), .hold(cfg_en), .cfg_clr_n(cfg_clr_n),
-      .cfg_we(we_q[3:0]), .cfg_d(frame),
-      .u(u[7:0]), .qx(qx[3:0]),
-      .out(clb_out[3:0]), .q(clb_q[3:0])
-  );
+  (* keep *) sg13cmos5l_nand3_1 u_tc0 (.Y(top_col_n[0]), .A(top), .B(a3_n), .C(a2_n));
+  (* keep *) sg13cmos5l_nand3_1 u_tc1 (.Y(top_col_n[1]), .A(top), .B(a3_n), .C(a[2]));
+  (* keep *) sg13cmos5l_nand3_1 u_tc2 (.Y(top_col_n[2]), .A(top), .B(a[3]), .C(a2_n));
+  (* keep *) sg13cmos5l_o21ai_1 u_col0 (.Y(col[0]), .A1(a[7]), .A2(a[6]), .B1(top_col_n[0]));
+  (* keep *) sg13cmos5l_o21ai_1 u_col1 (.Y(col[1]), .A1(a[7]), .A2(a6_n), .B1(top_col_n[1]));
+  (* keep *) sg13cmos5l_o21ai_1 u_col2 (.Y(col[2]), .A1(a7_n), .A2(a[6]), .B1(top_col_n[2]));
 
-  tlablab_ufpga_tile tile_1 (
-`ifdef USE_POWER_PINS
-      .VPWR(VPWR), .VGND(VGND),
-`endif
-      .clk(clk), .rst_n(rst_n), .hold(cfg_en), .cfg_clr_n(cfg_clr_n),
-      .cfg_we(we_q[7:4]), .cfg_d(frame),
-      .u(u[15:8]), .qx(qx[7:4]),
-      .out(clb_out[7:4]), .q(clb_q[7:4])
-  );
+  (* keep *) sg13cmos5l_nor2_1  u_word0 (.Y(word0), .A(a[5]), .B(a[4]));
+  (* keep *) sg13cmos5l_nor2b_1 u_word2 (.Y(word2), .A(a[4]), .B_N(a[5]));
+  (* keep *) sg13cmos5l_nor2b_2 u_write (.Y(write), .A(rst_n), .B_N(clk));
 
-  tlablab_ufpga_tile tile_2 (
-`ifdef USE_POWER_PINS
-      .VPWR(VPWR), .VGND(VGND),
+  for (genvar c = 0; c < N_COL; c++) begin : g_col
+    (* keep *) sg13cmos5l_nand3_1 u_word0 (.Y(word_n[3*c+0]), .A(col[c]), .B(word0), .C(write));
+    (* keep *) sg13cmos5l_nand3_1 u_word1 (.Y(word_n[3*c+1]), .A(col[c]), .B(a[4]), .C(write));
+    (* keep *) sg13cmos5l_nand3_1 u_word2 (.Y(word_n[3*c+2]), .A(col[c]), .B(word2), .C(write));
+  end
 `endif
-      .clk(clk), .rst_n(rst_n), .hold(cfg_en), .cfg_clr_n(cfg_clr_n),
-      .cfg_we(we_q[11:8]), .cfg_d(frame),
-      .u(u[23:16]), .qx(qx[11:8]),
-      .out(clb_out[11:8]), .q(clb_q[11:8])
-  );
 
   // ---------------------------------------------------------------------------
-  // Output select (frame 12, bits 7:0)
+  // The CLBs
   // ---------------------------------------------------------------------------
-  logic [7:0] osel;
+  wire [15:0] po;
 
-  always_latch begin
-    if (!cfg_clr_n)       osel = '0;
-    else if (we_q[N_CLB]) osel = frame[7:0];
-  end
+  tlablab_ufpga_array u_array (
+`ifdef USE_POWER_PINS
+      .VPWR(VPWR), .VGND(VGND),
+`endif
+      .clk(clb_clk), .rst_n(clb_rst_n),
+      .ui(ui), .ui_r({ui[3], ui[1:0]}), .ff_en(ff_en), .row_n(row_n), .word_n(word_n),
+      .po(po)
+  );
 
-  for (genvar i = 0; i < 8; i++) begin : g_uo
-    assign uo_out[i] = osel[i] ? clb_out[i+4] : clb_out[i];
-  end
+  assign uo_out       = po[7:0];
+  assign uio_out[6:0] = po[14:8];
+`ifndef SYNTHESIS
+  assign uio_out[7]   = po[15];
+`else
+  (* keep *) sg13cmos5l_buf_1 u_q (.X(uio_out[7]), .A(po[15]));  // the only output that the CLBs use too
+`endif
 
   // List all unused inputs to prevent warnings
-  wire _unused = &{ena, uio_in[2], frame[CFG_BITS-1:8], 1'b0};
+  wire _unused = &{ena, 1'b0};
 
 endmodule

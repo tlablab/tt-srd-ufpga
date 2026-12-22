@@ -1,12 +1,11 @@
 # uFPGA power grid (custom PDN_CFG, see src/config.json)
 #
-# The same grid as LibreLane's default for Tiny Tapeout tiles (vertical Metal4
-# stripes plus Metal1 standard cell rails), with a different macro grid: the
-# default one connects macros through TopMetal1, which tiles may not use.
-#
-# The tile macros (macros/tile) use no Metal4, so the tile's Metal4 stripes run
-# straight over them. Their VPWR/VGND pins are horizontal Metal3 shapes, and
-# the macro grid drops Metal3-Metal4 vias wherever a stripe crosses one.
+# Metal4 stripes and Metal1 standard cell rails, as in LibreLane's default grid
+# for Tiny Tapeout tiles. Every column of CLBs (65.28 um) has one VGND and one
+# VPWR stripe. There is no macro grid: the array macro draws the same stripes,
+# rails and vias (macros/array/pdn_cfg.tcl), and its LEF leaves room for these.
+# PDNGEN silently cuts a stripe over the whole array if anything in that LEF is
+# too close to it, and no later check fails: see macros/array/check_stripes.py.
 
 source $::env(SCRIPTS_DIR)/openroad/common/set_global_connections.tcl
 set_global_connections
@@ -19,15 +18,18 @@ define_pdn_grid \
     -voltage_domain CORE \
     -pins $::env(PDN_VERTICAL_LAYER)
 
-add_pdn_stripe \
-    -grid stdcell_grid \
-    -layer $::env(PDN_VERTICAL_LAYER) \
-    -width $::env(PDN_VWIDTH) \
-    -pitch $::env(PDN_VPITCH) \
-    -offset $::env(PDN_VOFFSET) \
-    -spacing $::env(PDN_VSPACING) \
-    -starts_with POWER \
-    -extend_to_core_ring
+# Stripe centres relative to the left edge of a column of CLBs
+foreach {net offset} "$::env(GND_NET) 4.89 $::env(VDD_NET) 56.73" {
+    add_pdn_stripe \
+        -grid stdcell_grid \
+        -layer $::env(PDN_VERTICAL_LAYER) \
+        -nets $net \
+        -width $::env(PDN_VWIDTH) \
+        -pitch 65.28 \
+        -offset $offset \
+        -number_of_straps 3 \
+        -extend_to_core_ring
+}
 
 add_pdn_stripe \
     -grid stdcell_grid \
@@ -38,14 +40,3 @@ add_pdn_stripe \
 add_pdn_connect \
     -grid stdcell_grid \
     -layers "$::env(PDN_RAIL_LAYER) $::env(PDN_VERTICAL_LAYER)"
-
-define_pdn_grid \
-    -macro \
-    -cells tlablab_ufpga_tile \
-    -name tile_grid \
-    -starts_with POWER \
-    -halo "$::env(PDN_HORIZONTAL_HALO) $::env(PDN_VERTICAL_HALO)"
-
-add_pdn_connect \
-    -grid tile_grid \
-    -layers "Metal3 $::env(PDN_VERTICAL_LAYER)"

@@ -5,27 +5,22 @@ import random
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge, Timer
+from cocotb.triggers import FallingEdge, Timer
 
-# Must match src/project.sv, src/tlablab_ufpga_tile.sv and src/tlablab_ufpga_clb.sv
-N_CLB = 12
+# Must match src/project.sv and src/tlablab_ufpga_clb.sv
+N_ROW = 19
+N_CLB = 3 * N_ROW
+N_OUT = 16
 K = 4
 LUT_BITS = 1 << K
 CFG_BITS = 25
-OSEL_ADDR = N_CLB
-CLEAR_ADDR = 15
-
-CFG_EN = 1 << 0  # uio_in[0]
-CFG_DATA = 1 << 1  # uio_in[1]
-CFG_OUT = 1 << 2  # uio_out[2]
-CFG_WE = 1 << 3  # uio_in[3]
-CFG_ADDR_SHIFT = 4  # uio_in[7:4]
+NO_ADDR = 0xFF  # selects no config word
 
 # LUT input sources (isel values)
-SRC_UI = 0  # ui_in[(n + j) % 8]
-SRC_UI4 = 1  # ui_in[(n + j + 4) % 8]
-SRC_OUT = 2  # out of CLB n-1-j if in the same tile, else q of CLB (n-1-j) % 12
-SRC_Q = 3  # q of CLB (n - j) % 12
+SRC_UI = 0  # ui_in[2j]
+SRC_UI1 = 1  # ui_in[2j + 1]
+SRC_OUT = 2  # out of CLB n-1-j if in the same group of four, else q of CLB (n-1-j) % 57
+SRC_Q = 3  # q of CLB (n-j) % 57
 
 
 # ------------------------------------------------------------------------------
@@ -42,36 +37,47 @@ def lut_init(func):
 
 
 def clb_cfg(func, ff_en=False, isel=(SRC_UI,) * K):
-    """One CLB's 25-bit configuration frame."""
+    """One CLB's 25 configuration bits: {isel[7:0], ff_en, lut[15:0]}."""
     sel = sum(s << (2 * j) for j, s in enumerate(isel))
     return (sel << (LUT_BITS + 1)) | (int(ff_en) << LUT_BITS) | lut_init(func)
+
+
+def address(n, word):
+    """uio_in value that selects a config word of CLB n."""
+    col, row = divmod(n, N_ROW)
+    if row < 16:
+        return (row << 4) | (word << 2) | col
+    return (col << 6) | ((row - 16) << 4) | (word << 2) | 3
+
+
+def words(cfg):
+    """The three (word, data) writes for one CLB."""
+    lut, ff_en, isel = cfg & 0xFFFF, (cfg >> 16) & 1, cfg >> 17
+    nib = [(lut >> (4 * i)) & 0xF for i in range(4)]
+    swapped = ((isel & 0x55) << 1) | ((isel >> 1) & 0x55)
+    return [(0, (nib[2] << 4) | nib[0]), (3 if ff_en else 1, (nib[3] << 4) | nib[1]), (2, swapped)]
 
 
 class Fabric:
     """Reference model of the configured fabric."""
 
-    def __init__(self, frames, osel=0):
-        assert len(frames) == N_CLB
-        self.lut = [f & 0xFFFF for f in frames]
-        self.ff_en = [(f >> LUT_BITS) & 1 for f in frames]
-        self.isel = [[(f >> (LUT_BITS + 1 + 2 * j)) & 3 for j in range(K)] for f in frames]
-        self.osel = osel
+    def __init__(self, cfgs):
+        assert len(cfgs) == N_CLB
+        self.lut = [c & 0xFFFF for c in cfgs]
+        self.ff_en = [(c >> LUT_BITS) & 1 for c in cfgs]
+        self.isel = [[(c >> (LUT_BITS + 1 + 2 * j)) & 3 for j in range(K)] for c in cfgs]
         self.q = [0] * N_CLB
 
     def _eval(self, ui):
         out, lut_out = [0] * N_CLB, [0] * N_CLB
-        for n in range(N_CLB):  # combinational paths only go up in n, within a tile
+        for n in range(N_CLB):  # combinational paths only go up in n, within a group
             idx = 0
             for j in range(K):
-                s = self.isel[n][j]
-                if s == SRC_UI:
-                    v = (ui >> ((n + j) % 8)) & 1
-                elif s == SRC_UI4:
-                    v = (ui >> ((n + j + 4) % 8)) & 1
+                s, m = self.isel[n][j], n - 1 - j
+                if s in (SRC_UI, SRC_UI1):
+                    v = (ui >> (2 * j + s)) & 1
                 elif s == SRC_OUT:
-                    m = n - 1 - j
-                    same_tile = m >= 0 and m // 4 == n // 4
-                    v = out[m] if same_tile else self.q[m % N_CLB]
+                    v = out[m] if m >= 0 and m // 4 == n // 4 else self.q[m % N_CLB]
                 else:
                     v = self.q[(n - j) % N_CLB]
                 idx |= v << j
@@ -79,87 +85,86 @@ class Fabric:
             out[n] = self.q[n] if self.ff_en[n] else lut_out[n]
         return out, lut_out
 
-    def uo_out(self, ui):
+    def outputs(self, ui):
         out, _ = self._eval(ui)
-        return sum((out[i + 4] if (self.osel >> i) & 1 else out[i]) << i for i in range(8))
+        pins = [out[4 * g + 3] for g in range(14)] + [out[56], self.q[56]]
+        return sum(v << i for i, v in enumerate(pins))
 
     def clock(self, ui):
         _, self.q = self._eval(ui)
 
 
-def cfg_out(dut):
-    """CFG_OUT, reading X (frame register not loaded yet) as 0."""
-    return dut.uio_out.value.binstr[7 - 2] == "1"
-
-
-async def shift_frame(dut, frame):
-    """Shift a 25-bit frame into the frame register, MSB first."""
-    for n in reversed(range(CFG_BITS)):
-        await FallingEdge(dut.clk)
-        dut.uio_in.value = CFG_EN | (CFG_DATA if (frame >> n) & 1 else 0)
-
-
-async def write_frame(dut, addr):
-    """Write the frame register to frame addr, then give the idle clock."""
+# ------------------------------------------------------------------------------
+# Pin helpers. Pins only change in the middle of the low half of clk
+# ------------------------------------------------------------------------------
+async def low(dut):
     await FallingEdge(dut.clk)
-    dut.uio_in.value = CFG_EN | CFG_WE | (addr << CFG_ADDR_SHIFT)
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = CFG_EN  # idle: the latch closes on this clock
+    await Timer(2, units="us")
 
 
-async def load_frame(dut, addr, frame):
-    await shift_frame(dut, frame)
-    await write_frame(dut, addr)
+def outputs(dut):
+    return (int(dut.uio_out.value) << 8) | int(dut.uo_out.value)
 
 
-async def load(dut, frames, osel=0):
-    """Configure every CLB (frames[i] for CLB i) and the output select, then
-    leave config mode."""
-    assert len(frames) == N_CLB
-    for addr, frame in enumerate(frames):
-        await load_frame(dut, addr, frame)
-    await load_frame(dut, OSEL_ADDR, osel)
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = 0
-
-
-async def reset(dut):
-    """Pulse rst_n with CFG_EN low: clears the user registers only."""
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = 0
+async def enter_config(dut):
+    await low(dut)
+    dut.uio_in.value = NO_ADDR
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 2)
-    await FallingEdge(dut.clk)
+
+
+async def write(dut, addr, data):
+    """One config write; the word is written while clk is high."""
+    await low(dut)
+    dut.uio_in.value = addr
+    dut.ui_in.value = data
+
+
+async def write_clb(dut, n, cfg):
+    for word, data in words(cfg):
+        await write(dut, address(n, word), data)
+
+
+async def leave_config(dut, ui=0):
+    await low(dut)
+    dut.uio_in.value = NO_ADDR
+    dut.ui_in.value = ui
     dut.rst_n.value = 1
 
 
-async def clear(dut):
-    """Write to the clear address: clears the configuration. Then reset the user registers."""
-    await write_frame(dut, CLEAR_ADDR)
-    await reset(dut)
+async def load(dut, cfgs):
+    """Configure every CLB (cfgs[n] for CLB n), then run."""
+    assert len(cfgs) == N_CLB
+    await enter_config(dut)
+    for n, cfg in enumerate(cfgs):
+        await write_clb(dut, n, cfg)
+    await leave_config(dut)
 
 
 async def setup(dut):
     clock = Clock(dut.clk, 10, units="us")
-    cocotb.start_soon(clock.start())
+    cocotb.start_soon(clock.start(start_high=False))
 
     dut.ena.value = 1
     dut.ui_in.value = 0
-    dut.uio_in.value = 0
-    dut.rst_n.value = 1
-    await clear(dut)
+    dut.uio_in.value = NO_ADDR
+    dut.rst_n.value = 0
 
 
 async def check_cycles(dut, model, cycles, seed):
-    """Drive random ui_in for some clocks, checking uo_out against the model."""
+    """Drive random ui_in for some clocks, checking all outputs against the model."""
     rng = random.Random(seed)
     for cycle in range(cycles):
         ui = rng.getrandbits(8)
         dut.ui_in.value = ui
         await Timer(1, units="us")
-        assert int(dut.uo_out.value) == model.uo_out(ui), f"cycle {cycle}, ui_in={ui:08b}"
-        await FallingEdge(dut.clk)
+        assert outputs(dut) == model.outputs(ui), f"cycle {cycle}, ui_in={ui:08b}"
+        await low(dut)
         model.clock(ui)
+
+
+async def settle(dut):
+    await Timer(1, units="us")
+    return outputs(dut)
 
 
 # ------------------------------------------------------------------------------
@@ -167,223 +172,193 @@ async def check_cycles(dut, model, cycles, seed):
 # ------------------------------------------------------------------------------
 @cocotb.test()
 async def test_io_enables(dut):
+    """uio is the config address while rst_n is low, and an output otherwise."""
     await setup(dut)
-    assert int(dut.uio_oe.value) == CFG_OUT
-
-
-@cocotb.test()
-async def test_frame_register_scan(dut):
-    """CFG_OUT shows the frame register's MSB, so the shift chain can be checked."""
-    await setup(dut)
-
-    random.seed(1234)
-    first = random.getrandbits(CFG_BITS)
-    second = random.getrandbits(CFG_BITS)
-    await shift_frame(dut, first)
-
-    # Shifting the next frame in pushes the previous one out, MSB first
-    seen = 0
-    for n in reversed(range(CFG_BITS)):
-        await FallingEdge(dut.clk)
-        seen = (seen << 1) | cfg_out(dut)
-        dut.uio_in.value = CFG_EN | (CFG_DATA if (second >> n) & 1 else 0)
-    assert seen == first
-
-
-@cocotb.test()
-async def test_clear(dut):
-    """A write to the clear address clears the configuration; rst_n does not."""
-    await setup(dut)
-
-    # After clearing, every LUT outputs 0
-    for ui in (0x00, 0xFF, 0x5A):
-        dut.ui_in.value = ui
-        await Timer(1, units="us")
-        assert int(dut.uo_out.value) == 0
-
-    one = clb_cfg(lambda *_: 1)
-    await load(dut, [one] * N_CLB)
+    await enter_config(dut)
     await Timer(1, units="us")
-    assert int(dut.uo_out.value) == 0xFF
-
-    await reset(dut)
-    assert int(dut.uo_out.value) == 0xFF, "a plain reset must keep the configuration"
-
-    await clear(dut)
-    assert int(dut.uo_out.value) == 0
+    assert int(dut.uio_oe.value) == 0x00
+    await leave_config(dut)
+    await Timer(1, units="us")
+    assert int(dut.uio_oe.value) == 0xFF
 
 
 @cocotb.test()
 async def test_input_select(dut):
-    """Each CLB passes one input through; check every source of every input."""
+    """Every CLB passes one LUT input through; check every source of every input."""
     await setup(dut)
 
     for j in range(K):
-        for src in (SRC_UI, SRC_UI4):
-            frames = [clb_cfg(lambda *x, j=j: x[j], isel=(src,) * K)] * N_CLB
-            await load(dut, frames)
-            model = Fabric(frames)
-            for osel in (0x00, 0xFF):
-                await load_frame(dut, OSEL_ADDR, osel)
-                await FallingEdge(dut.clk)
-                dut.uio_in.value = 0
-                model.osel = osel
-                for ui in range(0, 256, 7):
-                    dut.ui_in.value = ui
-                    await Timer(1, units="us")
-                    assert int(dut.uo_out.value) == model.uo_out(ui), f"in{j} src{src} osel={osel:02x} ui_in={ui:08b}"
+        for src in range(4):
+            # CLBs with an even number take the source under test, the others a pin, so chains stay readable
+            cfgs = []
+            for n in range(N_CLB):
+                s = src if n % 2 == 1 or n == N_CLB - 1 else SRC_UI
+                cfgs.append(clb_cfg(lambda *x, j=j: x[j], isel=(s,) * K))
+            await load(dut, cfgs)
+            model = Fabric(cfgs)
+            await check_cycles(dut, model, 24, seed=16 * j + src)
 
 
 @cocotb.test()
 async def test_combinational_chain(dut):
-    """Each tile chains its 4 CLBs combinationally into a 5-input AND."""
+    """Each group chains its 4 CLBs combinationally: parity of ui_in[0] and ui_in[2] and their neighbours."""
     await setup(dut)
 
-    # First CLB of a tile: in0 & in1; the others: out of the previous CLB & in1
-    first = clb_cfg(lambda a, b, c, d: a & b)
-    chain = clb_cfg(lambda a, b, c, d: a & b, isel=(SRC_OUT, SRC_UI, SRC_UI, SRC_UI))
-    frames = [first, chain, chain, chain] * 3
-    model = Fabric(frames, osel=0xF0)  # uo_out[7:4] = CLBs 11..8
-    await load(dut, frames, osel=0xF0)
-    await reset(dut)
+    first = clb_cfg(lambda a, b, c, d: a ^ b ^ c ^ d)
+    chain = clb_cfg(lambda a, b, c, d: a ^ b ^ c ^ d, isel=(SRC_OUT, SRC_UI1, SRC_UI, SRC_UI1))
+    cfgs = [first if n % 4 == 0 else chain for n in range(N_CLB)]
+    model = Fabric(cfgs)
+    await load(dut, cfgs)
 
     for ui in range(256):
         dut.ui_in.value = ui
-        await Timer(1, units="us")
-        got = int(dut.uo_out.value)
-        assert got == model.uo_out(ui), f"ui_in={ui:08b}"
-        # CLB 3 = AND of ui_in[4:0]; CLB 11 = the same (tile 2 starts at ui_in[0] again)
-        assert (got >> 3) & 1 == int(ui & 0x1F == 0x1F)
-        assert (got >> 7) & 1 == int(ui & 0x1F == 0x1F)
+        assert await settle(dut) & 0x7FFF == model.outputs(ui) & 0x7FFF, f"ui_in={ui:08b}"
+        # Three CLBs each add ui_in[3], [4], [7]; the first one ui_in[0], [2], [4], [6]
+        expect = bin(ui & 0b11001101).count("1") & 1
+        assert (outputs(dut) >> 3) & 1 == expect
 
 
 @cocotb.test()
 async def test_shift_register(dut):
-    """Registered CLBs chained through q form a 12-bit shift register."""
+    """All 57 registers chained through q: a 57-bit shift register across all three columns."""
     await setup(dut)
 
-    # CLB0 samples ui_in[0]; CLB n samples q of CLB n-1 (input 1, source q)
-    frames = [clb_cfg(lambda a, b, c, d: a, ff_en=True)]
-    frames += [clb_cfg(lambda a, b, c, d: b, ff_en=True, isel=(SRC_UI, SRC_Q, SRC_UI, SRC_UI))] * (N_CLB - 1)
-    await load(dut, frames)
-    await reset(dut)
-    assert int(dut.uo_out.value) == 0
+    # CLB 0 samples ui_in[0]; CLB n samples q of CLB n-1 (input 1, source q)
+    cfgs = [clb_cfg(lambda a, b, c, d: a, ff_en=True)]
+    cfgs += [clb_cfg(lambda a, b, c, d: b, ff_en=True, isel=(SRC_UI, SRC_Q, SRC_UI, SRC_UI))] * (N_CLB - 1)
+    await load(dut, cfgs)
 
     rng = random.Random(42)
     model = 0
-    for _ in range(48):
-        # Look at both halves; the registers hold while CFG_EN is high
-        for osel in (0x00, 0xFF):
-            await load_frame(dut, OSEL_ADDR, osel)
-            await Timer(1, units="us")
-            assert int(dut.uo_out.value) == (model >> (4 if osel else 0)) & 0xFF
+    for _ in range(3 * N_CLB):
+        got = await settle(dut)
+        for g in range(14):
+            assert (got >> g) & 1 == (model >> (4 * g + 3)) & 1
+        assert (got >> 14) == 3 * ((model >> 56) & 1)
         bit = rng.getrandbits(1)
         dut.ui_in.value = bit
-        dut.uio_in.value = 0
-        await FallingEdge(dut.clk)  # one shift
-        dut.uio_in.value = CFG_EN
-        model = ((model << 1) | bit) & 0xFFF
+        await low(dut)
+        model = ((model << 1) | bit) & ((1 << N_CLB) - 1)
+
+
+@cocotb.test()
+async def test_ring(dut):
+    """The chain wraps around: CLB 0 takes q of CLB 56, so a single 1 goes round every 57 clocks."""
+    await setup(dut)
+
+    # CLB 0: out of CLB -1 (= q of CLB 56), or ui_in[2] to insert the 1. Others: q of CLB n-1
+    cfgs = [clb_cfg(lambda a, b, c, d: a | b, ff_en=True, isel=(SRC_OUT, SRC_UI, SRC_UI, SRC_UI))]
+    cfgs += [clb_cfg(lambda a, b, c, d: b, ff_en=True, isel=(SRC_UI, SRC_Q, SRC_UI, SRC_UI))] * (N_CLB - 1)
+    await load(dut, cfgs)
+
+    dut.ui_in.value = 1 << 2
+    await low(dut)
+    dut.ui_in.value = 0
+    for t in range(3 * N_CLB):
+        assert (await settle(dut) >> 15) == int(t % N_CLB == N_CLB - 1)
+        await low(dut)
 
 
 @cocotb.test()
 async def test_counter(dut):
-    """A 4-bit synchronous counter: CLB n toggles when CLBs 0..n-1 are all 1."""
+    """4-bit synchronous counters all along the chain: CLB 4g+k toggles when CLBs 4g..4g+k-1 are all 1."""
     await setup(dut)
 
-    frames = []
-    for n in range(4):
-        # in0 = own q; in1..n = q of CLB n-1 .. (sources: SRC_Q of input j is CLB n-j)
-        isel = tuple(SRC_Q if j <= n else SRC_UI for j in range(K))
-        frames.append(clb_cfg(lambda a, b, c, d, n=n: a ^ all((b, c, d)[: n]), ff_en=True, isel=isel))
-    frames += [clb_cfg(lambda *_: 0)] * (N_CLB - 4)
-    await load(dut, frames)
-    await reset(dut)
+    cfgs = []
+    for n in range(N_CLB):
+        k = n % 4
+        # in0 = own q; in1..k = q of CLB n-1 .. n-k
+        isel = tuple(SRC_Q if j <= k else SRC_UI for j in range(K))
+        cfgs.append(clb_cfg(lambda a, b, c, d, k=k: a ^ all((b, c, d)[:k]), ff_en=True, isel=isel))
+    await load(dut, cfgs)
 
     for count in range(40):
-        assert int(dut.uo_out.value) & 0xF == count % 16
-        await FallingEdge(dut.clk)
+        got = await settle(dut)
+        assert got & 0x3FFF == (0x3FFF if (count >> 3) & 1 else 0)
+        assert got >> 14 == 3 * (count & 1)
+        await low(dut)
 
 
 @cocotb.test()
 async def test_random_configs(dut):
-    """Random LUTs, input selects, registers and output selects against the model."""
+    """Random LUTs, input selects and registers against the model."""
     await setup(dut)
 
     rng = random.Random(7)
-    for round_ in range(4):
-        frames = [rng.getrandbits(CFG_BITS) for _ in range(N_CLB)]
-        osel = rng.getrandbits(8)
-        await load(dut, frames, osel)
-        await reset(dut)
-        await check_cycles(dut, Fabric(frames, osel), 60, seed=round_)
+    for round_ in range(12):
+        cfgs = [rng.getrandbits(CFG_BITS) for _ in range(N_CLB)]
+        await load(dut, cfgs)
+        await check_cycles(dut, Fabric(cfgs), 60, seed=round_)
 
 
 @cocotb.test()
 async def test_write_one_clb(dut):
-    """Writing one CLB leaves every other CLB's configuration untouched."""
+    """Writing one CLB leaves every other CLB's configuration untouched, for each of the 57 addresses."""
     await setup(dut)
 
+    # out of CLB n reaches its group's output through the last CLB of the group, which ORs its three predecessors
+    zero = clb_cfg(lambda *_: 0)
+    last = clb_cfg(lambda a, b, c, d: a | b | c, isel=(SRC_OUT,) * K)
     one = clb_cfg(lambda *_: 1)
-    for addr in range(N_CLB):
-        await load_frame(dut, addr, one)
-        for osel in (0x00, 0xFF):
-            await load_frame(dut, OSEL_ADDR, osel)
-            await FallingEdge(dut.clk)
-            dut.uio_in.value = 0
-            await Timer(1, units="us")
-            written = (1 << (addr + 1)) - 1
-            assert int(dut.uo_out.value) == (written >> (4 if osel else 0)) & 0xFF, f"after writing CLB {addr}"
+    base = [last if n % 4 == 3 else zero for n in range(N_CLB)]
+    await load(dut, base)
+    assert await settle(dut) & 0x7FFF == 0
 
-    # Addresses 13 and 14 write nothing
-    for addr in (13, 14):
-        await load_frame(dut, addr, 0)
-    await load_frame(dut, OSEL_ADDR, 0xF0)
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = 0
-    await Timer(1, units="us")
-    assert int(dut.uo_out.value) == 0xFF
+    for n in range(N_CLB):
+        await enter_config(dut)
+        await write_clb(dut, n, one)
+        await leave_config(dut)
+        assert await settle(dut) & 0x7FFF == 1 << (n // 4), f"after writing CLB {n}"
+        await enter_config(dut)
+        await write_clb(dut, n, base[n])
+        await leave_config(dut)
+        assert await settle(dut) & 0x7FFF == 0, f"after restoring CLB {n}"
 
 
 @cocotb.test()
-async def test_shift_ignored_after_write(dut):
-    """Data shifted on the clock after a write is dropped (latch hold protection)."""
+async def test_unused_addresses(dut):
+    """Addresses that select no CLB write nothing."""
     await setup(dut)
 
-    one = clb_cfg(lambda *_: 1)
-
-    # Write CLB0 with all-ones, then immediately try to shift a 0 in
-    await shift_frame(dut, one)
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = CFG_EN | CFG_WE
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = CFG_EN  # this shift must be ignored
-    await FallingEdge(dut.clk)
-    dut.uio_in.value = 0
-    await Timer(1, units="us")
-    assert int(dut.uo_out.value) & 1 == 1
-
-    # The frame register still holds exactly the frame that was written
-    seen = 0
-    for _ in range(CFG_BITS):
-        await FallingEdge(dut.clk)
-        seen = (seen << 1) | cfg_out(dut)
-        dut.uio_in.value = CFG_EN
-    assert seen == one
+    rng = random.Random(11)
+    cfgs = [rng.getrandbits(CFG_BITS) for _ in range(N_CLB)]
+    await load(dut, cfgs)
+    used = {address(n, w) for n in range(N_CLB) for w in range(4)}
+    assert len(used) == 4 * N_CLB and NO_ADDR not in used
+    await enter_config(dut)
+    for addr in sorted(set(range(256)) - used):
+        await write(dut, addr, rng.getrandbits(8))
+    await leave_config(dut)
+    await check_cycles(dut, Fabric(cfgs), 60, seed=3)
 
 
 @cocotb.test()
-async def test_registers_hold_during_config(dut):
-    """User registers must not clock while CFG_EN is high."""
+async def test_reset(dut):
+    """A reset clears the user registers and keeps the configuration, without a clock or with the null address."""
     await setup(dut)
 
-    # Registered constant 0 everywhere, then clear the registers
-    await load(dut, [clb_cfg(lambda *_: 0, ff_en=True)] * N_CLB)
-    await reset(dut)
-    assert int(dut.uo_out.value) == 0
+    cfgs = [clb_cfg(lambda *_: 1, ff_en=True)] * N_CLB
+    await load(dut, cfgs)
+    assert await settle(dut) == 0, "registers hold 0 until the first clock"
+    await low(dut)
+    assert await settle(dut) == 0xFFFF
 
-    # Load registered constant 1: registers must stay 0 for the whole load
-    await load(dut, [clb_cfg(lambda *_: 1, ff_en=True)] * N_CLB)
-    # The first clock after CFG_EN drops loads the registers
-    assert int(dut.uo_out.value) == 0
-    await FallingEdge(dut.clk)
-    assert int(dut.uo_out.value) == 0xFF
+    # Short pulse while clk is low, whatever is on the pins
+    dut.uio_in.value = address(3, 0)
+    dut.ui_in.value = 0
+    dut.rst_n.value = 0
+    await Timer(1, units="us")
+    dut.rst_n.value = 1
+    dut.uio_in.value = NO_ADDR
+    assert await settle(dut) == 0
+    await low(dut)
+    assert await settle(dut) == 0xFFFF, "the pulse must not write"
+
+    # Several clocks with the null address
+    await enter_config(dut)
+    for _ in range(5):
+        await low(dut)
+    await leave_config(dut)
+    assert await settle(dut) == 0
+    await low(dut)
+    assert await settle(dut) == 0xFFFF

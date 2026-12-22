@@ -3,7 +3,7 @@ project:
   title: "uFPGA" # Project title
   author: "Samuel Darrall" # Your name
   discord: "" # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description: "Micro FPGA: 12 LUT4 logic blocks with programmable inputs, in 3 hard macros, latch-based configuration" # One line description of what your project does
+  description: "Micro FPGA: 57 LUT4 logic blocks with programmable inputs, each a hard macro" # One line description of what your project does
   language: "SystemVerilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz: 50000000 # Clock frequency in Hz (or 0 if not applicable)
 
@@ -16,7 +16,7 @@ project:
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
-  # The fabric (src/tlablab_ufpga_tile.sv, _clb.sv, _mux4.sv) is not listed: it is a hard macro, see macros/tile.
+  # The CLBs (src/tlablab_ufpga_array.sv and tlablab_ufpga_clb.sv) are not listed: they are hard macros, see macros/.
   source_files:
     - "project.sv"
 
@@ -24,34 +24,34 @@ project:
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "IN0"
-  ui[1]: "IN1"
-  ui[2]: "IN2"
-  ui[3]: "IN3"
-  ui[4]: "IN4"
-  ui[5]: "IN5"
-  ui[6]: "IN6"
-  ui[7]: "IN7"
+  ui[0]: "IN0 / CFG_DATA0"
+  ui[1]: "IN1 / CFG_DATA1"
+  ui[2]: "IN2 / CFG_DATA2"
+  ui[3]: "IN3 / CFG_DATA3"
+  ui[4]: "IN4 / CFG_DATA4"
+  ui[5]: "IN5 / CFG_DATA5"
+  ui[6]: "IN6 / CFG_DATA6"
+  ui[7]: "IN7 / CFG_DATA7"
 
   # Outputs
-  uo[0]: "CLB0"
-  uo[1]: "CLB1"
-  uo[2]: "CLB2"
-  uo[3]: "CLB3"
-  uo[4]: "CLB4"
-  uo[5]: "CLB5"
-  uo[6]: "CLB6"
-  uo[7]: "CLB7"
+  uo[0]: "CLB3"
+  uo[1]: "CLB7"
+  uo[2]: "CLB11"
+  uo[3]: "CLB15"
+  uo[4]: "CLB19"
+  uo[5]: "CLB23"
+  uo[6]: "CLB27"
+  uo[7]: "CLB31"
 
   # Bidirectional pins
-  uio[0]: "CFG_EN"
-  uio[1]: "CFG_DATA"
-  uio[2]: "CFG_OUT"
-  uio[3]: "CFG_WE"
-  uio[4]: "CFG_ADDR0"
-  uio[5]: "CFG_ADDR1"
-  uio[6]: "CFG_ADDR2"
-  uio[7]: "CFG_ADDR3"
+  uio[0]: "CLB35 / CFG_ADDR0"
+  uio[1]: "CLB39 / CFG_ADDR1"
+  uio[2]: "CLB43 / CFG_ADDR2"
+  uio[3]: "CLB47 / CFG_ADDR3"
+  uio[4]: "CLB51 / CFG_ADDR4"
+  uio[5]: "CLB55 / CFG_ADDR5"
+  uio[6]: "CLB56 / CFG_ADDR6"
+  uio[7]: "CLB56_Q / CFG_ADDR7"
 
 # Do not change!
 yaml_version: 6

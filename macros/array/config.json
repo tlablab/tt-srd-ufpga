@@ -1,0 +1,520 @@
+{
+  "//": "LibreLane config to harden the CLB array. Written by gen_array.py: edit that, then run harden.sh",
+  "meta": {
+    "version": 2,
+    "flow": "Classic",
+    "substituting_steps": {
+      "OpenROAD.CutRows": null,
+      "OpenROAD.GlobalPlacementSkipIO": null,
+      "OpenROAD.GlobalPlacement": null,
+      "OpenROAD.DetailedPlacement": null
+    }
+  },
+  "DESIGN_NAME": "tlablab_ufpga_array",
+  "VERILOG_FILES": [
+    "dir::../../src/tlablab_ufpga_array.sv"
+  ],
+  "MACROS": {
+    "tlablab_ufpga_clb": {
+      "instances": {
+        "g_clb[0].u_clb": {
+          "location": [
+            130.56,
+            3.78
+          ],
+          "orientation": "N"
+        },
+        "g_clb[1].u_clb": {
+          "location": [
+            130.56,
+            11.34
+          ],
+          "orientation": "N"
+        },
+        "g_clb[2].u_clb": {
+          "location": [
+            130.56,
+            18.9
+          ],
+          "orientation": "N"
+        },
+        "g_clb[3].u_clb": {
+          "location": [
+            130.56,
+            26.46
+          ],
+          "orientation": "N"
+        },
+        "g_clb[4].u_clb": {
+          "location": [
+            130.56,
+            34.02
+          ],
+          "orientation": "N"
+        },
+        "g_clb[5].u_clb": {
+          "location": [
+            130.56,
+            41.58
+          ],
+          "orientation": "N"
+        },
+        "g_clb[6].u_clb": {
+          "location": [
+            130.56,
+            49.14
+          ],
+          "orientation": "N"
+        },
+        "g_clb[7].u_clb": {
+          "location": [
+            130.56,
+            56.7
+          ],
+          "orientation": "N"
+        },
+        "g_clb[8].u_clb": {
+          "location": [
+            130.56,
+            64.26
+          ],
+          "orientation": "N"
+        },
+        "g_clb[9].u_clb": {
+          "location": [
+            130.56,
+            71.82
+          ],
+          "orientation": "N"
+        },
+        "g_clb[10].u_clb": {
+          "location": [
+            130.56,
+            79.38
+          ],
+          "orientation": "N"
+        },
+        "g_clb[11].u_clb": {
+          "location": [
+            130.56,
+            86.94
+          ],
+          "orientation": "N"
+        },
+        "g_clb[12].u_clb": {
+          "location": [
+            130.56,
+            94.5
+          ],
+          "orientation": "N"
+        },
+        "g_clb[13].u_clb": {
+          "location": [
+            130.56,
+            102.06
+          ],
+          "orientation": "N"
+        },
+        "g_clb[14].u_clb": {
+          "location": [
+            130.56,
+            109.62
+          ],
+          "orientation": "N"
+        },
+        "g_clb[15].u_clb": {
+          "location": [
+            130.56,
+            117.18
+          ],
+          "orientation": "N"
+        },
+        "g_clb[16].u_clb": {
+          "location": [
+            130.56,
+            124.74
+          ],
+          "orientation": "N"
+        },
+        "g_clb[17].u_clb": {
+          "location": [
+            130.56,
+            132.3
+          ],
+          "orientation": "N"
+        },
+        "g_clb[18].u_clb": {
+          "location": [
+            130.56,
+            139.86
+          ],
+          "orientation": "N"
+        },
+        "g_clb[19].u_clb": {
+          "location": [
+            65.28,
+            3.78
+          ],
+          "orientation": "N"
+        },
+        "g_clb[20].u_clb": {
+          "location": [
+            65.28,
+            11.34
+          ],
+          "orientation": "N"
+        },
+        "g_clb[21].u_clb": {
+          "location": [
+            65.28,
+            18.9
+          ],
+          "orientation": "N"
+        },
+        "g_clb[22].u_clb": {
+          "location": [
+            65.28,
+            26.46
+          ],
+          "orientation": "N"
+        },
+        "g_clb[23].u_clb": {
+          "location": [
+            65.28,
+            34.02
+          ],
+          "orientation": "N"
+        },
+        "g_clb[24].u_clb": {
+          "location": [
+            65.28,
+            41.58
+          ],
+          "orientation": "N"
+        },
+        "g_clb[25].u_clb": {
+          "location": [
+            65.28,
+            49.14
+          ],
+          "orientation": "N"
+        },
+        "g_clb[26].u_clb": {
+          "location": [
+            65.28,
+            56.7
+          ],
+          "orientation": "N"
+        },
+        "g_clb[27].u_clb": {
+          "location": [
+            65.28,
+            64.26
+          ],
+          "orientation": "N"
+        },
+        "g_clb[28].u_clb": {
+          "location": [
+            65.28,
+            71.82
+          ],
+          "orientation": "N"
+        },
+        "g_clb[29].u_clb": {
+          "location": [
+            65.28,
+            79.38
+          ],
+          "orientation": "N"
+        },
+        "g_clb[30].u_clb": {
+          "location": [
+            65.28,
+            86.94
+          ],
+          "orientation": "N"
+        },
+        "g_clb[31].u_clb": {
+          "location": [
+            65.28,
+            94.5
+          ],
+          "orientation": "N"
+        },
+        "g_clb[32].u_clb": {
+          "location": [
+            65.28,
+            102.06
+          ],
+          "orientation": "N"
+        },
+        "g_clb[33].u_clb": {
+          "location": [
+            65.28,
+            109.62
+          ],
+          "orientation": "N"
+        },
+        "g_clb[34].u_clb": {
+          "location": [
+            65.28,
+            117.18
+          ],
+          "orientation": "N"
+        },
+        "g_clb[35].u_clb": {
+          "location": [
+            65.28,
+            124.74
+          ],
+          "orientation": "N"
+        },
+        "g_clb[36].u_clb": {
+          "location": [
+            65.28,
+            132.3
+          ],
+          "orientation": "N"
+        },
+        "g_clb[37].u_clb": {
+          "location": [
+            65.28,
+            139.86
+          ],
+          "orientation": "N"
+        },
+        "g_clb[38].u_clb": {
+          "location": [
+            0.0,
+            3.78
+          ],
+          "orientation": "N"
+        },
+        "g_clb[39].u_clb": {
+          "location": [
+            0.0,
+            11.34
+          ],
+          "orientation": "N"
+        },
+        "g_clb[40].u_clb": {
+          "location": [
+            0.0,
+            18.9
+          ],
+          "orientation": "N"
+        },
+        "g_clb[41].u_clb": {
+          "location": [
+            0.0,
+            26.46
+          ],
+          "orientation": "N"
+        },
+        "g_clb[42].u_clb": {
+          "location": [
+            0.0,
+            34.02
+          ],
+          "orientation": "N"
+        },
+        "g_clb[43].u_clb": {
+          "location": [
+            0.0,
+            41.58
+          ],
+          "orientation": "N"
+        },
+        "g_clb[44].u_clb": {
+          "location": [
+            0.0,
+            49.14
+          ],
+          "orientation": "N"
+        },
+        "g_clb[45].u_clb": {
+          "location": [
+            0.0,
+            56.7
+          ],
+          "orientation": "N"
+        },
+        "g_clb[46].u_clb": {
+          "location": [
+            0.0,
+            64.26
+          ],
+          "orientation": "N"
+        },
+        "g_clb[47].u_clb": {
+          "location": [
+            0.0,
+            71.82
+          ],
+          "orientation": "N"
+        },
+        "g_clb[48].u_clb": {
+          "location": [
+            0.0,
+            79.38
+          ],
+          "orientation": "N"
+        },
+        "g_clb[49].u_clb": {
+          "location": [
+            0.0,
+            86.94
+          ],
+          "orientation": "N"
+        },
+        "g_clb[50].u_clb": {
+          "location": [
+            0.0,
+            94.5
+          ],
+          "orientation": "N"
+        },
+        "g_clb[51].u_clb": {
+          "location": [
+            0.0,
+            102.06
+          ],
+          "orientation": "N"
+        },
+        "g_clb[52].u_clb": {
+          "location": [
+            0.0,
+            109.62
+          ],
+          "orientation": "N"
+        },
+        "g_clb[53].u_clb": {
+          "location": [
+            0.0,
+            117.18
+          ],
+          "orientation": "N"
+        },
+        "g_clb[54].u_clb": {
+          "location": [
+            0.0,
+            124.74
+          ],
+          "orientation": "N"
+        },
+        "g_clb[55].u_clb": {
+          "location": [
+            0.0,
+            132.3
+          ],
+          "orientation": "N"
+        },
+        "g_clb[56].u_clb": {
+          "location": [
+            0.0,
+            139.86
+          ],
+          "orientation": "N"
+        }
+      },
+      "gds": [
+        "dir::../clb/gds/tlablab_ufpga_clb.gds"
+      ],
+      "lef": [
+        "dir::../clb/lef/tlablab_ufpga_clb.lef"
+      ],
+      "vh": [
+        "dir::../clb/vh/tlablab_ufpga_clb.vh"
+      ],
+      "nl": [
+        "dir::../clb/nl/tlablab_ufpga_clb.nl.v"
+      ],
+      "pnl": [
+        "dir::../clb/pnl/tlablab_ufpga_clb.pnl.v"
+      ],
+      "lib": {
+        "nom_fast_1p32V_m40C": [
+          "dir::../clb/lib/nom_fast_1p32V_m40C/tlablab_ufpga_clb__nom_fast_1p32V_m40C.lib"
+        ],
+        "nom_slow_1p08V_125C": [
+          "dir::../clb/lib/nom_slow_1p08V_125C/tlablab_ufpga_clb__nom_slow_1p08V_125C.lib"
+        ],
+        "nom_typ_1p20V_25C": [
+          "dir::../clb/lib/nom_typ_1p20V_25C/tlablab_ufpga_clb__nom_typ_1p20V_25C.lib"
+        ]
+      },
+      "spef": {
+        "nom_*": [
+          "dir::../clb/spef/nom/tlablab_ufpga_clb.nom.spef"
+        ]
+      }
+    }
+  },
+  "EXTRA_VERILOG_MODELS": [
+    "dir::../cells/verilog/tlablab_ufpga_cells.v"
+  ],
+  "EXTRA_SPICE_MODELS": [
+    "dir::../cells/spice/tlablab_ufpga_cells.spice"
+  ],
+  "CELL_LIBS": {
+    "*_typ_1p20V_25C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_typ_1p20V_25C.lib"
+    ],
+    "*_slow_1p08V_125C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_slow_1p08V_125C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_slow_1p08V_125C.lib"
+    ],
+    "*_fast_1p32V_m40C": [
+      "pdk_dir::libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_fast_1p32V_m40C.lib",
+      "dir::../cells/lib/tlablab_ufpga_cells_fast_1p32V_m40C.lib"
+    ]
+  },
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20,
+  "//1": "Four chained CLBs from pin to pin take 15 ns in the slow corner: that leaves 10%, not 20%, of the period for each side of the chip",
+  "IO_DELAY_CONSTRAINT": 10,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [
+    0,
+    0,
+    195.84,
+    147.42
+  ],
+  "CORE_AREA": [
+    0,
+    3.78,
+    195.84,
+    147.42
+  ],
+  "FP_FLIP_SITES": [
+    "CoreSite"
+  ],
+  "FP_MACRO_HORIZONTAL_HALO": 0,
+  "FP_MACRO_VERTICAL_HALO": 0,
+  "PDN_HORIZONTAL_HALO": 0,
+  "PDN_VERTICAL_HALO": 0,
+  "PDN_CFG": "dir::pdn_cfg.tcl",
+  "PDN_VWIDTH": 2.1,
+  "PDN_MULTILAYER": false,
+  "PDN_MACRO_CONNECTIONS": [
+    "g_clb.* VPWR VGND VPWR VGND"
+  ],
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND",
+  "SYNTH_DIRECT_WIRE_BUFFERING": false,
+  "ERROR_ON_NL_ASSIGN_STATEMENTS": false,
+  "RUN_TAP_ENDCAP_INSERTION": false,
+  "RUN_CTS": false,
+  "RUN_POST_GPL_DESIGN_REPAIR": false,
+  "RUN_POST_CTS_RESIZER_TIMING": false,
+  "RUN_ANTENNA_REPAIR": false,
+  "DESIGN_REPAIR_BUFFER_INPUT_PORTS": false,
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": false,
+  "RUN_FILL_INSERTION": false,
+  "FP_DEF_TEMPLATE": "dir::pins.def",
+  "RT_MAX_LAYER": "Metal4",
+  "RUN_KLAYOUT_XOR": false,
+  "MAGIC_DEF_LABELS": false,
+  "ERROR_ON_PDN_VIOLATIONS": false
+}
