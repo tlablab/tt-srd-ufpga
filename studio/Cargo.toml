@@ -1,0 +1,31 @@
+[package]
+name = "ufpga-studio"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Synthesis, placement and live simulation for the uFPGA Tiny Tapeout tile"
+license = "Apache-2.0"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"], optional = true }
+rfd = { version = "0.17", optional = true }
+serde_json = "1"
+batsat = "0.6"
+
+[features]
+default = ["gui"]
+# Without it, only the `build` command is there
+gui = ["dep:eframe", "dep:rfd"]
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[lints.clippy]
+# n, j and p are positions in the hardware here, not just indices
+needless_range_loop = "allow"

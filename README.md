@@ -8,6 +8,7 @@ cells that merge the configuration bits with the multiplexers they drive. The cu
 simulation, but have not been tested in silicon.
 
 - [Read the documentation for project](docs/info.md)
+- [uFPGA Studio](studio/README.md): synthesis from Verilog, placement and a live view of the running chip
 
 ## Layout
 
@@ -21,6 +22,7 @@ simulation, but have not been tested in silicon.
 | `macros/cells/` | Custom cells: views (GDS, LEF, timing, SPICE, Verilog models) and the scripts that generate and check them (`src/`) |
 | `macros/clb/` | CLB macro: placement and build config (`gen_floorplan.py`), LEF abstract (`gen_lef.py`), `harden.sh`, and the built views |
 | `macros/array/` | Array macro: wiring and build config (`gen_array.py`), LEF abstract (`gen_lef.py`), `harden.sh`, the built views, and the placement of the tile's cells (`place_glue.py`) |
+| `studio/` | uFPGA Studio, the design tool for the chip (Rust) |
 | `test/` | cocotb testbench (`tb.sv`, `test.py`, with a Python model of the fabric) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
 
