@@ -1,12 +1,14 @@
 //! From Verilog to the real chip: every design is built, its exported bitstream is loaded into the chip's RTL
 //! (`../src`) through the pins, and all outputs are compared with the original Verilog, clock by clock, in Icarus Verilog.
 //! The simulator behind the window must agree with the RTL as well.
+//!
+//! There is no RTL of the fabric that `compare` studies, so what it is configured to do is written out as Verilog.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use ufpga_studio::export::{hex, parse_hex};
-use ufpga_studio::fabric::{N_PIN, Sim, pin_clb};
-use ufpga_studio::place::{Options, Placement, Progress, place};
+use ufpga_studio::fabric::{Fabric, K, N_PIN, Sim, Source as Wire};
+use ufpga_studio::place::{Options, Placement, Progress, place_on};
 use ufpga_studio::session::{Port, Session};
 use ufpga_studio::synth::{Settings, Source, Synthesis, synthesize};
 
@@ -86,20 +88,46 @@ fn testbench(s: &Synthesis, p: &Placement, ports: &[Port], hex_file: &Path) -> S
     tb + "    $display(\"DONE %0d compared, %0d wrong\", compared, errors);\n    $finish;\n  end\nendmodule\n"
 }
 
-fn check(file: &str) {
+/// The configured fabric, in place of the chip.
+fn as_verilog(p: &Placement) -> String {
+    let n = p.fabric.clbs;
+    let mut v = String::from("module tt_um_tlablab_ufpga (input [7:0] ui_in, uio_in, output [7:0] uo_out, uio_out, uio_oe,\n");
+    v += &format!(
+        "  input ena, clk, rst_n);\n  wire [{0}:0] lut, out;\n  reg [{0}:0] q;\n  assign uio_oe = {{8{{rst_n}}}};\n",
+        n - 1
+    );
+    v += "  always @(posedge clk or negedge rst_n) if (!rst_n) q <= 0; else q <= lut;\n";
+    for (i, c) in p.bits.0[..n].iter().enumerate() {
+        let wire = |j: usize| match p.source(i, j) {
+            Wire::Ui(k) => format!("ui_in[{k}]"),
+            Wire::Out(m) => format!("out[{m}]"),
+            Wire::Q(m) => format!("q[{m}]"),
+        };
+        let inputs = (0..K).rev().map(wire).collect::<Vec<_>>().join(", ");
+        v += &format!("  wire [15:0] table{i} = 16'h{:04X};\n  assign lut[{i}] = table{i}[{{{inputs}}}];\n", c.lut);
+        v += &format!("  assign out[{i}] = {}[{i}];\n", if c.ff { "q" } else { "lut" });
+    }
+    let pin = |p: usize| if p < 8 { format!("uo_out[{p}]") } else { format!("uio_out[{}]", p - 8) };
+    for (i, (m, register)) in p.fabric.pins.iter().enumerate() {
+        v += &format!("  assign {} = {}[{m}];\n", pin(i), if *register { "q" } else { "out" });
+    }
+    v + "endmodule\n"
+}
+
+fn check(file: &str, fabric: Fabric) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let path = root.join(file);
     let source = Source::read(&path).unwrap();
     let s = synthesize(&[source], &Settings::default()).unwrap_or_else(|(m, log)| panic!("{file}: {m:?}\n{log}"));
     // Most need a second; do not spend long on looking for better placements
     let quick = Options { seconds: 8.0, ..Options::default() };
-    let p = place(&s.netlists, &quick, &Progress::default())
-        .or_else(|_| place(&s.netlists, &Options::default(), &Progress::default()));
+    let p = place_on(&fabric, &s.netlists, &quick, &Progress::default())
+        .or_else(|_| place_on(&fabric, &s.netlists, &Options::default(), &Progress::default()));
     let p = p.unwrap_or_else(|e| panic!("{file}: {e}"));
     let text = hex(&p, &s.top);
     assert_eq!(parse_hex(&text).unwrap(), p.bits, "{file}: the bitstream changes when written and read back");
 
-    let dir = std::env::temp_dir().join(format!("ufpga-hardware-{}-{}", std::process::id(), s.top));
+    let dir = std::env::temp_dir().join(format!("ufpga-hardware-{}-{}-{}", std::process::id(), s.top, fabric.clbs));
     std::fs::create_dir_all(&dir).unwrap();
     let (hex_file, tb_file, vvp) = (dir.join("design.hex"), dir.join("tb.sv"), dir.join("tb.vvp"));
     std::fs::write(&hex_file, text).unwrap();
@@ -111,7 +139,10 @@ fn check(file: &str) {
         "macros/cells/verilog/tlablab_ufpga_cells.v",
     ];
     let rtl = rtl.map(|f| root.join("..").join(f));
-    run(Command::new("iverilog").args(["-g2012", "-s", "tb", "-o"]).arg(&vvp).arg(&tb_file).arg(&path).args(rtl));
+    let model = dir.join("fabric.v");
+    std::fs::write(&model, as_verilog(&p)).unwrap();
+    let chip = if fabric.outside.is_none() { rtl.to_vec() } else { vec![model] };
+    run(Command::new("iverilog").args(["-g2012", "-s", "tb", "-o"]).arg(&vvp).arg(&tb_file).arg(&path).args(chip));
     let out = run(Command::new("vvp").arg("-n").arg(&vvp));
 
     let done = out.lines().find(|l| l.starts_with("DONE")).unwrap_or_else(|| panic!("{file}: no result:\n{out}"));
@@ -120,14 +151,15 @@ fn check(file: &str) {
     assert_eq!(numbers[1], 0, "{file}: the chip differs from the Verilog:\n{out}");
 
     // The same inputs through the simulator of the window
-    let mut sim = Sim::new(&p.bits, vec![]);
+    let mut sim = if fabric.outside.is_none() { Sim::new(&p.bits, vec![]) } else { p.sim() };
     let mut lines = 0;
     for l in out.lines().filter_map(|l| l.strip_prefix("PINS ")) {
         let (ui, pins) = l.split_once(' ').unwrap();
         let ui = u8::from_str_radix(ui, 16).unwrap_or_else(|_| panic!("{file}: undefined input {l}"));
         let pins = u16::from_str_radix(pins, 16).unwrap_or_else(|_| panic!("{file}: undefined output {l}"));
         let v = sim.eval(ui);
-        let wrong: Vec<usize> = (0..N_PIN).filter(|&i| (v.pins ^ pins) >> i & 1 == 1).map(pin_clb).collect();
+        let wrong: Vec<usize> =
+            (0..N_PIN).filter(|&i| (v.pins ^ pins) >> i & 1 == 1).map(|i| fabric.pins[i].0 as usize).collect();
         assert!(wrong.is_empty(), "{file}: the simulator differs from the RTL at clock {lines} in CLBs {wrong:?}");
         sim.clock(ui);
         lines += 1;
@@ -137,8 +169,25 @@ fn check(file: &str) {
     println!("{file}: {} CLBs, {} clocks late, {} jumpers, {done}", p.used(), p.latency, p.jumpers.len());
 }
 
+/// The model has fewer CLBs than the chip.
+fn too_big(file: &str) {
+    let source = Source::read(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+    let s = synthesize(&[source], &Settings::default()).unwrap_or_else(|(m, log)| panic!("{file}: {m:?}\n{log}"));
+    let e = place_on(&Fabric::clusters(10), &s.netlists, &Options::default(), &Progress::default()).unwrap_err();
+    assert!(e.contains("the chip has 40"), "{e}");
+}
+
 macro_rules! designs {
-    ($($name:ident $file:literal)*) => { $(#[test] fn $name() { check($file); })* };
+    ($($name:ident $file:literal)*) => {
+        $(#[test] fn $name() { check($file, Fabric::chip()); })*
+        /// The same on the fabric that is only a model.
+        mod clusters {
+            use super::*;
+            $(#[test] fn $name() {
+                if stringify!($name) == "blinker" { too_big($file) } else { check($file, Fabric::clusters(10)) }
+            })*
+        }
+    };
 }
 
 designs! {

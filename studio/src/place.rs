@@ -8,6 +8,9 @@
 //! Three things make designs fit that would not otherwise: signals can be computed in several places, parts of the
 //! design can run some clocks late (with all outputs late by the same amount), and wires outside the chip can take an
 //! output pin back to an input pin. Simulated annealing searches over all of them, on all processor cores.
+//!
+//! The same search works for a fabric with wires between its groups ([`Outside`]). There, each group has a few lines
+//! that can carry any input pin or any export, and the search also decides what is on them.
 
 use crate::fabric::*;
 use crate::history::{self, History};
@@ -48,7 +51,10 @@ pub struct Use {
 #[derive(Clone, Debug)]
 pub struct Placement {
     pub net: Netlist,
+    pub fabric: Fabric,
     pub bits: Bitstream,
+    /// What each group's lines are connected to, in a fabric that has them.
+    pub lines: Vec<[Option<Source>; LINES]>,
     pub jumpers: Vec<Jumper>,
     /// Clocks that every output is late.
     pub latency: usize,
@@ -105,9 +111,16 @@ const EMPTY: Slot = Slot { label: NONE, relay: false, ff: false };
 const FREE: u8 = 0xFF;
 const WIRE: u8 = 0x80;
 
+/// Where a line from outside comes from, besides a CLB or a pin (`N`).
+const NOT_ASKED: u8 = 0xFE;
+const NOWHERE: u8 = 0xFF;
+const GROUPS: usize = N.div_ceil(GROUP);
+
 #[derive(Clone, Copy)]
 struct State {
     slots: [Slot; N],
+    /// What the lines of each group should carry.
+    lines: [[Label; LINES]; GROUPS],
     ui: [u8; N_UI],
     out: [u8; N_PIN],
 }
@@ -118,6 +131,8 @@ enum Bad {
     In(u8, Label),
     /// Output number.
     Out(u8),
+    /// Line from outside that nothing drives: group and line.
+    Line(u8, u8),
     /// A pin shows a register that has to be stored inverted.
     Inverted(u8),
     /// Relays that feed each other through a wire outside.
@@ -140,6 +155,8 @@ struct Eval {
     live: u64,
     /// CLBs whose register is read.
     regs: u64,
+    /// Source of each line that is used.
+    lines: [[u8; LINES]; GROUPS],
     picks: [[Pick; K]; N],
     n_picks: [u8; N],
 }
@@ -155,6 +172,7 @@ impl Eval {
 }
 
 struct Problem<'a> {
+    f: &'a Fabric,
     net: &'a Netlist,
     history: &'a History,
     v: usize,
@@ -203,7 +221,7 @@ const COST_NOWHERE: i32 = 30;
 const COST_FAR: i32 = 20;
 
 impl<'a> Problem<'a> {
-    fn new(net: &'a Netlist, history: &'a History, latency: usize, jumpers: usize) -> Self {
+    fn new(f: &'a Fabric, net: &'a Netlist, history: &'a History, latency: usize, jumpers: usize) -> Self {
         let v = net.nodes.len();
         let any = |n: usize, sig: usize| sig >= v && net.inputs[sig - v].is_static && history.forward[n];
         let fanins = net.nodes.iter().enumerate();
@@ -211,6 +229,7 @@ impl<'a> Problem<'a> {
         let mut fixed_ui = [false; N_UI];
         net.inputs.iter().filter_map(|i| i.pin).for_each(|p| fixed_ui[p] = true);
         Self {
+            f,
             net,
             history,
             v,
@@ -225,7 +244,7 @@ impl<'a> Problem<'a> {
     }
 
     fn start(&self, rng: &mut Rng) -> State {
-        let mut st = State { slots: [EMPTY; N], ui: [FREE; N_UI], out: [FREE; N_PIN] };
+        let mut st = State { slots: [EMPTY; N], lines: [[NONE; LINES]; GROUPS], ui: [FREE; N_UI], out: [FREE; N_PIN] };
         for (i, input) in self.net.inputs.iter().enumerate() {
             if let Some(p) = input.pin {
                 st.ui[p] = i as u8;
@@ -235,7 +254,8 @@ impl<'a> Problem<'a> {
             let free: Vec<usize> = (0..N_UI).filter(|&p| st.ui[p] == FREE).collect();
             st.ui[free[rng.below(free.len())]] = i as u8;
         }
-        let mut free: Vec<usize> = (0..N_PIN - 1).filter(|&p| self.net.outputs.iter().all(|o| o.pin != Some(p))).collect();
+        let taken = |p: usize| self.f.pins[p].1 || self.net.outputs.iter().any(|o| o.pin == Some(p));
+        let mut free: Vec<usize> = (0..N_PIN).filter(|&p| !taken(p)).collect();
         for (o, output) in self.net.outputs.iter().enumerate() {
             st.out[o] = match output.pin {
                 Some(p) => p as u8,
@@ -268,9 +288,18 @@ impl<'a> Problem<'a> {
     }
 
     /// How hard it looks to bring a signal from CLB `m` to CLB `p`.
-    fn distance(m: usize, have: Label, p: usize, want: Label) -> i32 {
+    fn distance(&self, m: usize, have: Label, p: usize, want: Label) -> i32 {
         let clocks = (want & 0xFF) as i32 - (have & 0xFF) as i32;
-        let d = (p + N - m) % N;
+        if self.f.outside.is_some() {
+            // Every group is one clock away
+            return match clocks {
+                1.. => 3 * clocks.min(10),
+                0 if m / GROUP == p / GROUP => 6,
+                0 => 12,
+                _ => 10 - 3 * clocks.max(-10),
+            };
+        }
+        let d = (p + self.f.clbs - m) % self.f.clbs;
         let hops = d.div_ceil(4) as i32;
         match clocks {
             1.. if hops <= clocks => 3 * clocks.min(10),
@@ -282,8 +311,16 @@ impl<'a> Problem<'a> {
     }
 
     fn eval(&self, st: &State) -> Eval {
-        let mut e =
-            Eval { cost: 0, bad: [Bad::Loop; 80], n_bad: 0, live: 0, regs: 0, picks: [[Pick::default(); K]; N], n_picks: [0; N] };
+        let mut e = Eval {
+            cost: 0,
+            bad: [Bad::Loop; 80],
+            n_bad: 0,
+            live: 0,
+            regs: 0,
+            lines: [[NOT_ASKED; LINES]; GROUPS],
+            picks: [[Pick::default(); K]; N],
+            n_picks: [0; N],
+        };
         // Labels on every wire
         let (mut q, mut out) = ([NONE; N], [NONE; N]);
         for (p, s) in st.slots.iter().enumerate() {
@@ -298,8 +335,8 @@ impl<'a> Problem<'a> {
             } else if c < WIRE {
                 ui[k].0 = label(self.v + c as usize, 0);
             } else {
-                let p = pin_clb((c - WIRE) as usize);
-                ui[k] = (out[p], p as u8);
+                let p = self.f.pins[(c - WIRE) as usize].0;
+                ui[k] = (out[p as usize], p);
             }
         }
         let (mut stack, mut top) = ([0u8; N + 1], 0);
@@ -319,7 +356,7 @@ impl<'a> Problem<'a> {
             let mut best: Option<(i32, usize)> = None;
             for (m, s) in st.slots.iter().enumerate() {
                 if s.label != NONE && s.label >> 8 == want >> 8 && (m != p || s.label != want) {
-                    let d = Self::distance(m, s.label, p, want);
+                    let d = self.distance(m, s.label, p, want);
                     if best.is_none_or(|b| d < b.0) {
                         best = Some((d, m));
                     }
@@ -329,12 +366,12 @@ impl<'a> Problem<'a> {
         };
 
         for (o, &want) in self.wanted.iter().enumerate() {
-            let pin = st.out[o] as usize;
-            let p = pin_clb(pin);
-            let have = if pin == N_PIN - 1 { q[p] } else { out[p] };
+            let (p, register) = self.f.pins[st.out[o] as usize];
+            let p = p as usize;
+            let have = if register { q[p] } else { out[p] };
             if self.same(have, want) {
                 mark!(p);
-                if pin == N_PIN - 1 || st.slots[p].ff {
+                if register || st.slots[p].ff {
                     e.regs |= 1 << p;
                     if self.starts_high(st.slots[p].label) {
                         e.push(Bad::Inverted(p as u8), COST_FAR);
@@ -363,17 +400,19 @@ impl<'a> Problem<'a> {
             let mut opts = [[(0u8, NO); K]; K]; // [fanin][input] = (select, CLB)
             const NO: u8 = 0xFF;
             for j in 0..K {
-                let a = (p + N - 1 - j) % N;
+                let (a, b) = (self.f.near[p][j] as usize, self.f.far[p][j] as usize);
                 let near = if same_group(p, j + 1) { out[a] } else { q[a] };
-                let b = (p + N - j) % N;
+                let two = match &self.f.outside {
+                    None => [ui[2 * j], ui[2 * j + 1]],
+                    Some(o) => o.lines[j].map(|l| (st.lines[p / GROUP][l], N as u8)),
+                };
                 for (i, &(w, any)) in want[..n].iter().enumerate() {
                     if q[b] == w {
                         opts[i][j] = (3, b as u8);
                     } else if near == w {
                         opts[i][j] = (2, a as u8);
                     } else {
-                        for h in 0..2 {
-                            let (l, from) = ui[2 * j + h];
+                        for (h, (l, from)) in two.into_iter().enumerate() {
                             if l == w || any && l != NONE && l >> 8 == w >> 8 {
                                 opts[i][j] = (h as u8, from);
                             }
@@ -388,12 +427,40 @@ impl<'a> Problem<'a> {
             for i in 0..n {
                 if choice[i] < K {
                     let j = choice[i];
-                    let (sel, from) = opts[i][j];
+                    let (sel, mut from) = opts[i][j];
+                    let mut registered = false;
+                    if let Some(o) = &self.f.outside
+                        && sel < 2
+                    {
+                        let (g, line) = (p / GROUP, o.lines[j][sel as usize]);
+                        if e.lines[g][line] == NOT_ASKED {
+                            let want = st.lines[g][line];
+                            let at = if o.registered { &q } else { &out };
+                            let all = || o.exports.iter().copied().filter(|&m| at[m] == want);
+                            e.lines[g][line] = if (want >> 8) as usize >= self.v && want & 0xFF == 0 {
+                                N as u8
+                            } else if let Some(m) = all().find(|&m| e.live >> m & 1 == 1).or_else(|| all().next()) {
+                                m as u8
+                            } else {
+                                e.push(Bad::Line(g as u8, line as u8), COST_FAR);
+                                if let Some((d, m)) = nearest(p, want) {
+                                    e.cost += d;
+                                    mark!(m);
+                                } else if (want >> 8) as usize >= self.v {
+                                    e.cost += 3 * (want & 0xFF).min(10) as i32;
+                                } else {
+                                    e.cost += COST_NOWHERE - COST_FAR;
+                                }
+                                NOWHERE
+                            };
+                        }
+                        (from, registered) = (e.lines[g][line], o.registered);
+                    }
                     e.picks[p][np] = Pick { fanin: i as u8, j: j as u8, sel, from };
                     np += 1;
                     if (from as usize) < N {
                         let m = from as usize;
-                        let comb = sel < 2 && !st.slots[m].ff || sel == 2 && same_group(p, j + 1) && !st.slots[m].ff;
+                        let comb = (sel < 2 && !registered || sel == 2 && same_group(p, j + 1)) && !st.slots[m].ff;
                         if !comb {
                             e.regs |= 1 << m;
                         }
@@ -422,7 +489,11 @@ impl<'a> Problem<'a> {
                 e.push(Bad::Inverted(p as u8), COST_FAR);
             }
         }
-        if st.ui.iter().any(|&c| c != FREE && c >= WIRE) && self.has_comb_loop(st, &e) {
+        let around = match &self.f.outside {
+            None => st.ui.iter().any(|&c| c != FREE && c >= WIRE),
+            Some(o) => !o.registered,
+        };
+        if around && self.has_comb_loop(st, &e) {
             e.push(Bad::Loop, 100);
         }
         e.cost += COST_MISSING * (self.v as i32 - placed.count_ones() as i32) + e.live.count_ones() as i32;
@@ -435,7 +506,7 @@ impl<'a> Problem<'a> {
         let mut left = e.live;
         loop {
             let before = left;
-            for p in 0..N {
+            for p in 0..self.f.clbs {
                 if left >> p & 1 == 0 {
                     continue;
                 }
@@ -456,11 +527,18 @@ impl<'a> Problem<'a> {
 
     /// Put `s` in CLB `m`: over what is there, or by shifting CLBs along to the nearest unused one.
     fn put(&self, st: &mut State, e: &Eval, m: usize, s: Slot, rng: &mut Rng) {
-        if e.live >> m & 1 == 1 && rng.chance(50) {
+        let n = self.f.clbs;
+        if self.f.outside.is_some() && e.live >> m & 1 == 1 && rng.chance(60) {
+            // Shifting CLBs would tear all groups apart, and here any other place is as close
+            let unused: Vec<usize> = (0..n).filter(|&x| e.live >> x & 1 == 0).collect();
+            if !unused.is_empty() {
+                st.slots[unused[rng.below(unused.len())]] = st.slots[m];
+            }
+        } else if e.live >> m & 1 == 1 && rng.chance(50) {
             let back = rng.chance(50);
-            let step = |x: usize| if back { (x + N - 1) % N } else { (x + 1) % N };
+            let step = |x: usize| if back { (x + n - 1) % n } else { (x + 1) % n };
             let mut end = m;
-            for _ in 0..N {
+            for _ in 0..n {
                 if e.live >> end & 1 == 0 {
                     break;
                 }
@@ -499,9 +577,159 @@ impl<'a> Problem<'a> {
         }
     }
 
+    /// Change something at random.
     fn propose(&self, st: &mut State, e: &Eval, style: Style, rng: &mut Rng) {
-        if e.n_bad > 0 && rng.chance(style.fix) {
-            match e.bad[rng.below(e.n_bad)] {
+        if self.f.outside.is_some() {
+            let old = st.slots;
+            self.change(st, e, style, rng);
+            self.reroute(st, &old, e, rng);
+        } else {
+            self.change(st, e, style, rng);
+        }
+    }
+
+    /// After CLBs have changed, let the lines of their groups carry what they need.
+    fn reroute(&self, st: &mut State, old: &[Slot; N], e: &Eval, rng: &mut Rng) {
+        let changed = (0..self.f.clbs).filter(|&p| st.slots[p] != old[p]).fold(0u64, |c, p| c | 1 << p);
+        if changed == 0 {
+            return;
+        }
+        let busy = e.live | changed;
+        let q = |m: usize| if st.slots[m].label == NONE { NONE } else { st.slots[m].label + 1 };
+        for g in 0..self.f.clbs / GROUP {
+            // The CLBs of a group also see the four before it
+            let sees = (0..2 * GROUP).any(|i| changed >> ((GROUP * g + GROUP + self.f.clbs - 1 - i) % self.f.clbs) & 1 == 1);
+            if !sees {
+                continue;
+            }
+            let (mut wants, mut n) = ([NONE; GROUP * K], 0);
+            for p in (GROUP * g..GROUP * (g + 1)).filter(|&p| busy >> p & 1 == 1 && st.slots[p].label != NONE) {
+                let mut want = [(NONE, false); K];
+                let count = self.slot_fanins(st.slots[p], &mut want);
+                for &(w, any) in &want[..count] {
+                    let inside = (0..K).any(|j| {
+                        let a = self.f.near[p][j] as usize;
+                        let near = if same_group(p, j + 1) && !st.slots[a].ff { st.slots[a].label } else { q(a) };
+                        w == near || w == q(self.f.far[p][j] as usize)
+                    });
+                    let w = if any { w & 0xFF00 } else { w };
+                    if !inside && !wants[..n].contains(&w) {
+                        wants[n] = w;
+                        n += 1;
+                    }
+                }
+            }
+            for &w in &wants[..n] {
+                if st.lines[g].contains(&w) {
+                    continue;
+                }
+                // Over what nobody wants: an unused line if there is one
+                let start = rng.below(LINES);
+                let mut spare = (0..LINES).map(|i| (start + i) % LINES).filter(|&l| !wants[..n].contains(&st.lines[g][l]));
+                let Some(any) = spare.clone().next() else { break };
+                let line = spare.find(|&l| e.lines[g][l] == NOT_ASKED).unwrap_or(any);
+                st.lines[g][line] = w;
+            }
+        }
+    }
+
+    /// Bring `want` into group `g` on a line, preferably an unused one.
+    fn ask(&self, st: &mut State, e: &Eval, g: usize, want: Label, rng: &mut Rng) {
+        let start = rng.below(LINES);
+        let mut lines = (0..LINES).map(|i| (start + i) % LINES);
+        let line = lines.find(|&l| e.lines[g][l] == NOT_ASKED).unwrap_or(start);
+        st.lines[g][line] = want;
+    }
+
+    /// Mend a connection in a fabric with wires between the groups.
+    fn mend(&self, st: &mut State, e: &Eval, bad: Bad, outside: &Outside, rng: &mut Rng) {
+        let n = self.f.clbs;
+        match bad {
+            Bad::In(p, want) => {
+                let (p, sig, delay) = (p as usize, (want >> 8) as usize, (want & 0xFF) as usize);
+                let g = p / GROUP;
+                let far = delay > 0 || sig >= self.v || !outside.registered;
+                match rng.below(20) {
+                    0..7 if far => self.ask(st, e, g, want, rng),
+                    // Another line is seen by other LUT inputs
+                    7..10 => st.lines[g].swap(rng.below(LINES), rng.below(LINES)),
+                    10..13 if delay > 0 => {
+                        let m = (p + n - rng.below(5)) % n;
+                        let s = self.maker(want - 1, rng.chance(50), rng);
+                        self.put(st, e, m, s, rng);
+                    }
+                    0..15 if p % GROUP > 0 => {
+                        let m = p - 1 - rng.below(p % GROUP);
+                        let s = self.maker(want, false, rng);
+                        self.put(st, e, m, s, rng);
+                    }
+                    0..16 => st.slots[p] = self.retime(st.slots[p], rng),
+                    16..18 => {
+                        // Trade places inside the group
+                        let at = |r: usize| GROUP * g + r;
+                        st.slots.swap(at(rng.below(GROUP)), at(rng.below(GROUP)));
+                    }
+                    _ => {
+                        // Move the CLB to the group where the signal is
+                        let near: Vec<usize> = (0..n).filter(|&m| st.slots[m].label >> 8 == want >> 8).collect();
+                        if !near.is_empty() {
+                            let to = near[rng.below(near.len())] / GROUP * GROUP + rng.below(GROUP);
+                            if rng.chance(50) {
+                                st.slots.swap(p, to);
+                            } else {
+                                self.put(st, e, to, st.slots[p], rng);
+                            }
+                        }
+                    }
+                }
+            }
+            Bad::Line(g, line) => {
+                let want = st.lines[g as usize][line as usize];
+                if want == NONE {
+                    return;
+                }
+                // What would do if it were exported, or a new CLB
+                let to = outside.exports[rng.below(outside.exports.len())];
+                let fits = |s: &Slot| {
+                    s.label != NONE && if outside.registered { s.label + 1 == want } else { s.label + s.ff as u16 == want }
+                };
+                let have: Vec<usize> = (0..n).filter(|&m| fits(&st.slots[m])).collect();
+                if !have.is_empty() && rng.chance(70) {
+                    let m = have[rng.below(have.len())];
+                    if rng.chance(70) {
+                        let near: Vec<usize> = outside.exports.iter().copied().filter(|x| x / GROUP == m / GROUP).collect();
+                        st.slots.swap(m, if near.is_empty() { to } else { near[rng.below(near.len())] });
+                    } else {
+                        self.put(st, e, to, st.slots[m], rng);
+                    }
+                } else if want & 0xFF > 0 {
+                    let s = self.maker(want - 1, !outside.registered || rng.chance(50), rng);
+                    self.put(st, e, to, s, rng);
+                } else if !outside.registered {
+                    let s = self.maker(want, false, rng);
+                    self.put(st, e, to, s, rng);
+                } else {
+                    st.lines[g as usize][line as usize] = NONE;
+                }
+            }
+            _ => unreachable!("the same in all fabrics"),
+        }
+    }
+
+    fn change(&self, st: &mut State, e: &Eval, style: Style, rng: &mut Rng) {
+        let n = self.f.clbs;
+        // A loop between groups has no wire outside the chip to change: any move may open it
+        let stuck = |b: Bad| matches!(b, Bad::Loop) && self.f.outside.is_some();
+        if e.n_bad > 0
+            && rng.chance(style.fix)
+            && let bad = e.bad[rng.below(e.n_bad)]
+            && !stuck(bad)
+        {
+            if let (Bad::In(..) | Bad::Line(..), Some(o)) = (bad, &self.f.outside) {
+                return self.mend(st, e, bad, o, rng);
+            }
+            match bad {
+                Bad::Line(..) => unreachable!("only with wires between the groups"),
                 Bad::In(p, want) => {
                     let (p, sig, delay) = (p as usize, (want >> 8) as usize, (want & 0xFF) as usize);
                     if sig >= self.v && delay == 0 && rng.chance(60) {
@@ -510,7 +738,7 @@ impl<'a> Problem<'a> {
                     }
                     match rng.below(20) {
                         0..9 if delay > 0 => {
-                            let m = (p + N - 1 - rng.below(4)) % N;
+                            let m = (p + n - 1 - rng.below(4)) % n;
                             let ff = rng.chance(50);
                             let s = self.maker(want - 1, ff, rng);
                             self.put(st, e, m, s, rng);
@@ -523,9 +751,9 @@ impl<'a> Problem<'a> {
                         0..14 => st.slots[p] = self.retime(st.slots[p], rng),
                         14..18 => {
                             // Move the CLB to where the signal is
-                            let near: Vec<usize> = (0..N).filter(|&m| st.slots[m].label >> 8 == want >> 8).collect();
+                            let near: Vec<usize> = (0..n).filter(|&m| st.slots[m].label >> 8 == want >> 8).collect();
                             if !near.is_empty() {
-                                let to = (near[rng.below(near.len())] + 1 + rng.below(4)) % N;
+                                let to = (near[rng.below(near.len())] + 1 + rng.below(4)) % n;
                                 let s = st.slots[p];
                                 if rng.chance(50) {
                                     st.slots.swap(p, to);
@@ -540,16 +768,16 @@ impl<'a> Problem<'a> {
                 }
                 Bad::Out(o) => {
                     let want = self.wanted[o as usize];
-                    let pin = st.out[o as usize] as usize;
+                    let (p, register) = self.f.pins[st.out[o as usize] as usize];
                     if self.free_out.contains(&(o as usize)) && rng.chance(50) {
                         return self.move_output(st, o as usize, rng);
                     }
-                    let registered = pin == N_PIN - 1 || rng.chance(50);
+                    let registered = register || rng.chance(50);
                     let s = match (registered, want & 0xFF) {
                         (true, 1..) => self.maker(want - 1, true, rng),
                         _ => self.maker(want, false, rng),
                     };
-                    self.put(st, e, pin_clb(pin), s, rng);
+                    self.put(st, e, p as usize, s, rng);
                 }
                 Bad::Inverted(p) => {
                     // Show it through a LUT whose register nobody reads
@@ -557,10 +785,10 @@ impl<'a> Problem<'a> {
                     let s = st.slots[p];
                     if s.ff {
                         st.slots[p] = Slot { label: s.label + 1, relay: true, ff: false };
-                        let m = (p + N - 1 - rng.below(4)) % N;
+                        let m = (p + n - 1 - rng.below(4)) % n;
                         self.put(st, e, m, s, rng);
                     } else {
-                        let m = (p + 1 + rng.below(3)) % N;
+                        let m = (p + 1 + rng.below(3)) % n;
                         self.put(st, e, m, s, rng);
                     }
                 }
@@ -568,15 +796,15 @@ impl<'a> Problem<'a> {
             }
             return;
         }
-        let a = rng.below(N);
+        let a = rng.below(n);
         if rng.chance(style.runs) {
             return self.move_run(st, a, rng);
         }
         match rng.below(12) {
-            0..3 => st.slots.swap(a, rng.below(N)),
-            3..5 => st.slots.swap(a, (a + 1 + rng.below(4)) % N),
+            0..3 => st.slots.swap(a, rng.below(n)),
+            3..5 => st.slots.swap(a, (a + 1 + rng.below(4)) % n),
             5 => {
-                let s = st.slots[rng.below(N)];
+                let s = st.slots[rng.below(n)];
                 self.put(st, e, a, s, rng)
             }
             6 => st.slots[a].ff = !st.slots[a].ff,
@@ -585,6 +813,7 @@ impl<'a> Problem<'a> {
                 let ff = st.slots[a].ff;
                 st.slots[a] = self.maker(st.slots[a].label, ff, rng)
             }
+            9 if self.f.outside.is_some() => st.lines[a / GROUP].swap(rng.below(LINES), rng.below(LINES)),
             9 => self.swap_ui(st, rng.below(N_UI), rng),
             10 if !self.free_out.is_empty() => {
                 let o = self.free_out[rng.below(self.free_out.len())];
@@ -597,12 +826,13 @@ impl<'a> Problem<'a> {
 
     /// Move a run of CLBs together, in time or along the chain: what fits inside the run still fits.
     fn move_run(&self, st: &mut State, a: usize, rng: &mut Rng) {
-        let most = if rng.chance(50) { 8 } else { N - 2 };
+        let n = self.f.clbs;
+        let most = if rng.chance(50) { 8 } else { n - 2 };
         let len = 2 + rng.below(most);
         if rng.chance(50) {
             let later = rng.chance(50);
             for i in 0..len {
-                let s = &mut st.slots[(a + i) % N];
+                let s = &mut st.slots[(a + i) % n];
                 if s.label == NONE {
                     continue;
                 }
@@ -617,12 +847,12 @@ impl<'a> Problem<'a> {
         } else {
             // Slide it by a whole group, or by less, over the CLBs next to it
             let by = if rng.chance(60) { GROUP } else { 1 + rng.below(3) };
-            let len = len.min(N - by);
+            let len = len.min(n - by);
             let old = st.slots;
             let forward = rng.chance(50);
             for i in 0..len + by {
                 let from = if forward { (i + len) % (len + by) } else { (i + by) % (len + by) };
-                st.slots[(a + i) % N] = old[(a + from) % N];
+                st.slots[(a + i) % n] = old[(a + from) % n];
             }
         }
     }
@@ -631,8 +861,9 @@ impl<'a> Problem<'a> {
     fn move_output(&self, st: &mut State, o: usize, rng: &mut Rng) {
         let want = self.wanted[o];
         let carries = |p: &usize| {
-            let s = st.slots[pin_clb(*p)];
-            s.label != NONE && self.same(s.label + (s.ff || *p == N_PIN - 1) as u16, want)
+            let (m, register) = self.f.pins[*p];
+            let s = st.slots[m as usize];
+            s.label != NONE && self.same(s.label + (s.ff || register) as u16, want)
         };
         let good: Vec<usize> = (0..N_PIN).filter(carries).collect();
         let to = if !good.is_empty() && rng.chance(70) { good[rng.below(good.len())] } else { rng.below(N_PIN) } as u8;
@@ -754,13 +985,22 @@ impl<'a> Problem<'a> {
             inputs.sort();
             uses[p] = Some(Use { tap: tap(s.label), relay: s.relay, inverted: inverted[p], inputs });
         }
-        let used_ui: u8 = (0..N)
+        let used_ui: u8 = (0..if self.f.outside.is_some() { 0 } else { N })
             .flat_map(|p| e.picks[p][..e.n_picks[p] as usize].iter().filter(|k| k.sel < 2).map(|k| 1u8 << (2 * k.j + k.sel)))
             .fold(0, |a, b| a | b);
         let jumpers = (0..N_UI)
             .filter(|&k| st.ui[k] != FREE && st.ui[k] >= WIRE && used_ui >> k & 1 == 1)
             .map(|k| Jumper { pin: (st.ui[k] - WIRE) as usize, ui: k })
             .collect();
+        let from = |o: &Outside, g: usize, l: usize| match e.lines[g][l] {
+            NOT_ASKED | NOWHERE => None,
+            m if (m as usize) < N && o.registered => Some(Source::Q(m as usize)),
+            m if (m as usize) < N => Some(Source::Out(m as usize)),
+            _ => {
+                let input = (st.lines[g][l] >> 8) as usize - self.v;
+                st.ui.iter().position(|&c| c as usize == input).map(Source::Ui)
+            }
+        };
         let fuzzy = |n: usize| self.fanins[n].iter().any(|f| f.2);
         let mut sure = vec![true; self.net.outputs.len()];
         for (o, out) in self.net.outputs.iter().enumerate() {
@@ -774,7 +1014,12 @@ impl<'a> Problem<'a> {
         }
         Placement {
             net: self.net.clone(),
+            fabric: self.f.clone(),
             bits,
+            lines: match &self.f.outside {
+                None => vec![],
+                Some(o) => (0..self.f.clbs / GROUP).map(|g| std::array::from_fn(|l| from(o, g, l))).collect(),
+            },
             jumpers,
             latency: self.latency,
             uses,
@@ -830,18 +1075,25 @@ pub const RING: usize = N.div_ceil(GROUP);
 
 /// Place a design, given one or more netlists of it. Prefers no wires outside the chip, then little latency.
 pub fn place(netlists: &[Netlist], options: &Options, progress: &Progress) -> Result<Placement, String> {
+    place_on(&Fabric::chip(), netlists, options, progress)
+}
+
+/// The same for any fabric.
+pub fn place_on(fabric: &Fabric, netlists: &[Netlist], options: &Options, progress: &Progress) -> Result<Placement, String> {
     let start = Instant::now();
-    let small: Vec<&Netlist> = netlists.iter().filter(|n| n.nodes.len() <= N).collect();
+    let small: Vec<&Netlist> = netlists.iter().filter(|n| n.nodes.len() <= fabric.clbs).collect();
     let Some(best) = small.first() else {
         let least = netlists.iter().map(|n| n.nodes.len()).min().unwrap_or(0);
-        return Err(format!("the design needs {least} LUTs, and the chip has {N}"));
+        return Err(format!("the design needs {least} LUTs, and the chip has {}", fabric.clbs));
     };
     for n in &small {
         n.order()?;
     }
-    let loops: Vec<_> = small.iter().map(|n| history::needs_feedback(n, RING)).collect();
+    // Wires between the groups can take a signal back, so that needs no wire outside the chip
+    let back = fabric.outside.is_some();
+    let loops: Vec<_> = small.iter().map(|n| if back { None } else { history::needs_feedback(n, RING) }).collect();
     let inputs = best.inputs.len();
-    let max_jumpers = options.max_jumpers.min(N_UI - inputs);
+    let max_jumpers = if back { 0 } else { options.max_jumpers.min(N_UI - inputs) };
     if let Some((a, b)) = loops[0].filter(|_| loops.iter().all(Option::is_some) && max_jumpers == 0) {
         let name = |t: Tap| best.name(Tap { age: 1, ..t });
         let why = if a.sig == b.sig {
@@ -912,7 +1164,7 @@ pub fn place(netlists: &[Netlist], options: &Options, progress: &Progress) -> Re
                         continue;
                     }
                     let history = past(i);
-                    let problem = Problem::new(small[i], &history, latency, wires);
+                    let problem = Problem::new(fabric, small[i], &history, latency, wires);
                     let rank = (wires, latency);
                     let beaten = || late() || found.lock().unwrap().as_ref().is_some_and(|b| b.0 <= rank);
                     let steps = 60_000 << (round / 4).min(3);
@@ -954,10 +1206,10 @@ pub fn place(netlists: &[Netlist], options: &Options, progress: &Progress) -> Re
         None => {
             let open = progress.open.load(Relaxed).saturating_sub(1);
             let fixed = best.inputs.iter().any(|i| i.pin.is_some()) || best.outputs.iter().any(|o| o.pin.is_some());
-            if fixed && options.seconds > 4.0 {
+            if fixed && !back && options.seconds > 4.0 {
                 let free: Vec<Netlist> = netlists.iter().map(Netlist::without_pins).collect();
                 let quick = Options { seconds: options.seconds.min(16.0) / 4.0, ..*options };
-                if place(&free, &quick, progress).is_ok() {
+                if place_on(fabric, &free, &quick, progress).is_ok() {
                     return Err("the design fits the chip, but not with these pins: let the tool choose them. (Input pins \
                                 ui_in[0] and [1] share one LUT input, as do [2] and [3], [4] and [5], [6] and [7], and each \
                                 output pin belongs to one CLB)"
@@ -965,7 +1217,7 @@ pub fn place(netlists: &[Netlist], options: &Options, progress: &Progress) -> Re
                 }
             }
             let tip = match () {
-                _ if options.max_jumpers == 0 && inputs < N_UI => " Allowing jumper wires may help.",
+                _ if !back && options.max_jumpers == 0 && inputs < N_UI => " Allowing jumper wires may help.",
                 _ if options.max_latency < 4 => " Allowing more latency may help.",
                 _ => " Try fewer signals that depend on each other, or fewer bits.",
             };
@@ -980,8 +1232,51 @@ pub fn place(netlists: &[Netlist], options: &Options, progress: &Progress) -> Re
 }
 
 impl Placement {
+    /// What a LUT input is connected to.
+    pub fn source(&self, n: usize, j: usize) -> Source {
+        match (self.bits.0[n].sel[j], &self.fabric.outside) {
+            (h @ 0..2, None) => Source::Ui(2 * j + h as usize),
+            // Unused lines show pin 0
+            (h @ 0..2, Some(o)) => self.lines[n / GROUP][o.lines[j][h as usize]].unwrap_or(Source::Ui(0)),
+            (2, _) if same_group(n, j + 1) => Source::Out(self.fabric.near[n][j] as usize),
+            (2, _) => Source::Q(self.fabric.near[n][j] as usize),
+            _ => Source::Q(self.fabric.far[n][j] as usize),
+        }
+    }
+
+    /// The longest path that a signal has to run through in one clock: in LUTs, and in wires between groups or outside
+    /// the chip among them.
+    pub fn longest_path(&self) -> (usize, usize) {
+        let mut best = [(0, 0); N];
+        // A path without loops is settled after one round per CLB
+        for _ in 0..N {
+            let before = best;
+            for (n, u) in self.uses.iter().enumerate().filter_map(|(n, u)| Some((n, u.as_ref()?))) {
+                let from = u.inputs.iter().map(|&(j, _)| {
+                    let (m, wire) = match self.source(n, j) {
+                        Source::Out(m) => (m, (self.bits.0[n].sel[j] < 2) as usize),
+                        Source::Ui(i) => match self.jumpers.iter().find(|w| w.ui == i) {
+                            Some(w) => (self.fabric.pins[w.pin].0 as usize, 1),
+                            None => return (0, 0),
+                        },
+                        Source::Q(_) => return (0, 0),
+                    };
+                    if self.bits.0[m].ff { (0, wire) } else { (best[m].0, best[m].1 + wire) }
+                });
+                let longest = from.max().unwrap_or((0, 0));
+                best[n] = (longest.0 + 1, longest.1);
+            }
+            if best == before {
+                break;
+            }
+        }
+        best.into_iter().max().unwrap()
+    }
+
     pub fn sim(&self) -> Sim {
-        Sim::new(&self.bits, self.jumpers.clone())
+        let Some(o) = &self.fabric.outside else { return Sim::new(&self.bits, self.jumpers.clone()) };
+        let from = |n: usize, j: usize| if n < self.fabric.clbs { self.source(n, j) } else { Source::Ui(0) };
+        Sim::wired(&self.bits, &self.fabric, &from, if o.registered { 1 } else { 1 + o.exports.len() })
     }
 
     /// `ui_in` for the given values of the design's inputs.

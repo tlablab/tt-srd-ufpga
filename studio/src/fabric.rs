@@ -55,6 +55,65 @@ pub fn pin_name(p: usize) -> String {
     if p < 8 { format!("uo_out[{p}]") } else { format!("uio_out[{}]", p - 8) }
 }
 
+/// A fabric as the placer sees it: this chip, or another one that is being studied. Any has the same CLBs in one chain,
+/// in groups of [`GROUP`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fabric {
+    /// CLBs in the chain, at most [`N`].
+    pub clbs: usize,
+    /// The CLB behind select values 2 and 3 of each LUT input.
+    pub near: [[u8; K]; N],
+    pub far: [[u8; K]; N],
+    /// The CLB behind each output pin, and whether the pin shows its register in any case.
+    pub pins: [(u8, bool); N_PIN],
+    /// Select values 0 and 1 are lines from outside the group, instead of input pins.
+    pub outside: Option<Outside>,
+}
+
+/// Wires that take signals from any group to any other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outside {
+    /// CLBs whose signals leave their group.
+    pub exports: Vec<usize>,
+    /// What leaves is the register. Otherwise it is `out`, which can be combinational.
+    pub registered: bool,
+    /// Every group has [`LINES`] lines, each connected to any input pin or any export. LUT input `j` sees two of them.
+    pub lines: [[usize; 2]; K],
+}
+
+/// Lines from outside into each group of a fabric with [`Outside`] wires.
+pub const LINES: usize = 4;
+
+impl Fabric {
+    fn chain(clbs: usize, pins: [(u8, bool); N_PIN], outside: Option<Outside>) -> Self {
+        let back = |d: usize| std::array::from_fn(|n| std::array::from_fn(|j| ((n + clbs - (j + d) % clbs) % clbs) as u8));
+        Self { clbs, near: back(1), far: back(0), pins, outside }
+    }
+
+    /// The chip in this repository.
+    pub fn chip() -> Self {
+        Self::chain(N, std::array::from_fn(|p| (pin_clb(p) as u8, p == N_PIN - 1)), None)
+    }
+
+    /// The idea of clusters that are easy to connect: the same groups of four on the same chain, but instead of the
+    /// input pins, their LUT inputs see four lines per group that can carry any input pin or two outputs of any group.
+    /// It exists only here, not in silicon.
+    pub fn clusters(groups: usize) -> Self {
+        Self::study(groups, &[3, 1], false, [[0, 1], [1, 2], [2, 3], [3, 0]])
+    }
+
+    /// `clusters` with other details; `exports` are positions in a group.
+    pub fn study(groups: usize, exports: &[usize], registered: bool, lines: [[usize; 2]; K]) -> Self {
+        assert!((2..=N / GROUP).contains(&groups));
+        // The outputs that every group has come first on the pins
+        let exports: Vec<usize> = exports.iter().flat_map(|e| (0..groups).map(move |g| GROUP * g + e)).collect();
+        let mut shown = exports.clone();
+        shown.extend((0..groups * GROUP).filter(|n| !exports.contains(n)));
+        let pins = std::array::from_fn(|p| (shown[p % shown.len()] as u8, false));
+        Self::chain(groups * GROUP, pins, Some(Outside { exports, registered, lines }))
+    }
+}
+
 /// Configuration of one CLB.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Clb {
@@ -155,21 +214,30 @@ pub struct Sim {
     jumpers: Vec<Jumper>,
     /// For each CLB: where its LUT inputs are in the list of all signals (`out`, `q`, `ui`), its LUT, and `ff`.
     program: [([u8; K], u16, bool); N],
+    /// Where the output pins are in the same list.
+    pins: [u8; N_PIN],
+    /// How often signals may have to run through the chain until all of them have settled.
+    passes: usize,
     pub q: [bool; N],
 }
 
 impl Sim {
     pub fn new(bits: &Bitstream, jumpers: Vec<Jumper>) -> Self {
+        // Without jumpers one pass is enough: signals only run from lower to higher CLBs. Each jumper can add one.
+        let passes = 1 + jumpers.len();
+        Self { jumpers, ..Self::wired(bits, &Fabric::chip(), &|n, j| source(n, j, bits.0[n].sel[j]), passes) }
+    }
+
+    /// Any fabric, given what each LUT input is connected to.
+    pub fn wired(bits: &Bitstream, fabric: &Fabric, from: &dyn Fn(usize, usize) -> Source, passes: usize) -> Self {
         let place = |s: Source| match s {
             Source::Out(m) => m,
             Source::Q(m) => N + m,
             Source::Ui(i) => 2 * N + i,
         } as u8;
-        let clb = |n: usize| {
-            let c = &bits.0[n];
-            (std::array::from_fn(|j| place(source(n, j, c.sel[j]))), c.lut, c.ff)
-        };
-        Self { jumpers, program: std::array::from_fn(clb), q: [false; N] }
+        let clb = |n: usize| (std::array::from_fn(|j| place(from(n, j))), bits.0[n].lut, bits.0[n].ff);
+        let pin = |(n, q): (u8, bool)| place(if q { Source::Q(n as usize) } else { Source::Out(n as usize) });
+        Self { jumpers: vec![], program: std::array::from_fn(clb), pins: fabric.pins.map(pin), passes, q: [false; N] }
     }
 
     /// Clear the registers, like a pulse on `rst_n`.
@@ -188,8 +256,8 @@ impl Sim {
         // A power of two, so that no index needs a check
         let mut all = [0u8; 128];
         all[N..2 * N].iter_mut().zip(q).for_each(|(a, q)| *a = q as u8);
-        // Without jumpers one pass is enough: signals only run from lower to higher CLBs. Each jumper can add one.
-        for _ in 0..=self.jumpers.len() {
+        for pass in 1..=self.passes {
+            let old = all;
             (0..N_UI).for_each(|i| all[2 * N + i] = v.ui >> i & 1);
             for (n, (from, lut, ff)) in self.program.iter().enumerate() {
                 let get = |j: usize| all[(from[j] & 127) as usize] << j;
@@ -198,12 +266,12 @@ impl Sim {
                 (v.idx[n], v.lut[n]) = (idx, bit == 1);
                 all[n] = if *ff { q[n] as u8 } else { bit };
             }
-            v.pins = (0..N_PIN - 1).fold((q[N - 1] as u16) << 15, |p, i| p | (all[pin_clb(i)] as u16) << i);
+            v.pins = self.pins.iter().enumerate().fold(0, |p, (i, &at)| p | (all[(at & 127) as usize] as u16) << i);
             let before = v.ui;
             for j in &self.jumpers {
                 v.ui = (v.ui & !(1 << j.ui)) | (((v.pins >> j.pin & 1) as u8) << j.ui);
             }
-            if v.ui == before {
+            if pass == self.passes || if self.jumpers.is_empty() { all == old } else { v.ui == before } {
                 break;
             }
         }

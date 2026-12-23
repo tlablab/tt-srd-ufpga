@@ -79,6 +79,14 @@ uses them. Registers without a reset start at a fixed value. The language is wha
 packages, structs, enums, interfaces, functions and loops work. `return`, `inside` and `import` in a module header do
 not (Yosys 0.33), and the error says what to write instead.
 
+## Comparing with another fabric
+
+`cargo run --release -- compare examples/*.sv` places each file on this chip and on a model of another fabric, which
+exists only in this program. It has the same CLBs in the same groups of four, but instead of the input pins, the LUT
+inputs of a group see four lines that can each carry any input pin or any of two outputs of every group. That is easy to
+connect, but the selectors take space: an estimate from the cell sizes gives 10 groups (40 CLBs) in the tile, without
+the extra wiring. `--groups` changes the number. The window only shows the real chip.
+
 ## Tests
 
 ```sh
@@ -87,13 +95,13 @@ cargo test --release
 
 Needs Icarus Verilog. `tests/hardware.rs` builds every example and the designs in `tests/designs/`, loads each exported
 bitstream into the chip's RTL (`../src`) through its pins, and compares all outputs with the original Verilog on every
-clock. `tests/window.rs` drives the window without a screen; with `UFPGA_SHOTS=folder` it also saves pictures.
+clock. It does the same for the model of `compare`, written out as Verilog. `tests/window.rs` drives the window without a screen; with `UFPGA_SHOTS=folder` it also saves pictures.
 
 ## Source
 
 | File | What |
 | --- | --- |
-| `src/fabric.rs` | The chip: wiring, bitstream, simulation |
+| `src/fabric.rs` | The chip: wiring, bitstream, simulation. Also the model that `compare` uses |
 | `src/synth.rs`, `src/netlist.rs` | Runs Yosys, reads the LUTs, explains errors |
 | `src/place.rs` | Placement by simulated annealing, and the check of every result against the netlist |
 | `src/history.rs` | Which signals need a wire back, and start values for signals that run late |
