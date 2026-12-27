@@ -1,0 +1,237 @@
+VERSION 5.8 ;
+DIVIDERCHAR "/" ;
+BUSBITCHARS "[]" ;
+DESIGN tlablab_ufpga_group ;
+UNITS DISTANCE MICRONS 1000 ;
+DIEAREA ( 0 0 ) ( 196320 26460 ) ;
+PINS 57 ;
+    - clk + NET clk + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 92640 13230 ) N ;
+    - clr + NET clr + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 121440 13230 ) N ;
+    - d[0] + NET d[0] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 187680 13230 ) N ;
+    - d[1] + NET d[1] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 192000 13230 ) N ;
+    - d[2] + NET d[2] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 176160 13230 ) N ;
+    - d[3] + NET d[3] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 170880 13230 ) N ;
+    - d[4] + NET d[4] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 155520 13230 ) N ;
+    - d[5] + NET d[5] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 61920 13230 ) N ;
+    - d[6] + NET d[6] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 53280 13230 ) N ;
+    - d[7] + NET d[7] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 153600 13230 ) N ;
+    - ex[0] + NET ex[0] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 7200 13230 ) N ;
+    - ex[1] + NET ex[1] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 8160 13230 ) N ;
+    - ex[2] + NET ex[2] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 15840 13230 ) N ;
+    - ex[3] + NET ex[3] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 18240 13230 ) N ;
+    - ex[4] + NET ex[4] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 41280 13230 ) N ;
+    - ex[5] + NET ex[5] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 39360 13230 ) N ;
+    - ex[6] + NET ex[6] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 38880 13230 ) N ;
+    - ex[7] + NET ex[7] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 36480 13230 ) N ;
+    - ex[8] + NET ex[8] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 52320 13230 ) N ;
+    - ex[9] + NET ex[9] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 52800 13230 ) N ;
+    - rst_n + NET rst_n + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 98400 13230 ) N ;
+    - ui[0] + NET ui[0] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 7680 13230 ) N ;
+    - ui[1] + NET ui[1] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 12480 13230 ) N ;
+    - ui[2] + NET ui[2] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 17760 13230 ) N ;
+    - ui[3] + NET ui[3] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 19680 13230 ) N ;
+    - ui[4] + NET ui[4] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 23520 13230 ) N ;
+    - ui[5] + NET ui[5] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 25440 13230 ) N ;
+    - ui[6] + NET ui[6] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 25920 13230 ) N ;
+    - ui[7] + NET ui[7] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 28320 13230 ) N ;
+    - word_n[0] + NET word_n[0] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 177120 13230 ) N ;
+    - word_n[10] + NET word_n[10] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 68160 13230 ) N ;
+    - word_n[11] + NET word_n[11] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 92160 13230 ) N ;
+    - word_n[12] + NET word_n[12] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 67200 13230 ) N ;
+    - word_n[13] + NET word_n[13] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 72480 13230 ) N ;
+    - word_n[14] + NET word_n[14] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 75840 13230 ) N ;
+    - word_n[1] + NET word_n[1] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 176640 13230 ) N ;
+    - word_n[2] + NET word_n[2] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 142560 13230 ) N ;
+    - word_n[3] + NET word_n[3] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 181440 13230 ) N ;
+    - word_n[4] + NET word_n[4] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 178080 13230 ) N ;
+    - word_n[5] + NET word_n[5] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 157920 13230 ) N ;
+    - word_n[6] + NET word_n[6] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 133440 13230 ) N ;
+    - word_n[7] + NET word_n[7] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 118560 13230 ) N ;
+    - word_n[8] + NET word_n[8] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 135360 13230 ) N ;
+    - word_n[9] + NET word_n[9] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal4 ( -100 -13110 ) ( 100 13110 )
+        + PLACED ( 74400 13230 ) N ;
+    - group_n + NET group_n + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -1160 -100 ) ( 1160 100 )
+        + PLACED ( 167040 14280 ) N ;
+    - out[0] + NET out[0] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 168960 13440 ) N ;
+    - out[1] + NET out[1] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -1160 -100 ) ( 1160 100 )
+        + PLACED ( 103200 13440 ) N ;
+    - out[2] + NET out[2] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 55200 5460 ) N ;
+    - out[3] + NET out[3] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -1160 -100 ) ( 1160 100 )
+        + PLACED ( 57120 1680 ) N ;
+    - q[0] + NET q[0] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 148320 5460 ) N ;
+    - q_below[0] + NET q_below[0] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 148320 13440 ) N ;
+    - q[1] + NET q[1] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 141120 1680 ) N ;
+    - q_below[1] + NET q_below[1] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 141120 10500 ) N ;
+    - q[2] + NET q[2] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 125280 9240 ) N ;
+    - q_below[2] + NET q_below[2] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 125280 12600 ) N ;
+    - q[3] + NET q[3] + DIRECTION OUTPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 96480 1680 ) N ;
+    - q_below[3] + NET q_below[3] + DIRECTION INPUT + USE SIGNAL
+      + PORT
+        + LAYER Metal3 ( -680 -100 ) ( 680 100 )
+        + PLACED ( 96480 14280 ) N ;
+END PINS
+END DESIGN

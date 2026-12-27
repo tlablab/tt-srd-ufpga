@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * tlablab_ufpga_group: a cluster of four CLBs, and the four lines that bring in
- * signals from outside. Each line carries any input pin or any export: every
+ * signals from outside. Hardened as a macro, see macros/group. Each line carries any input pin or any export: every
  * group exports out of its CLBs 3 and 1.
  *
  * LUT input j of CLB n picks with isel[2j+1:2j]:
@@ -25,9 +25,10 @@
 module tlablab_ufpga_group (
     input  wire        clk,
     input  wire        rst_n,
-    input  wire        clr,
-    input  wire [14:0] wl,
-    input  wire        cfg_mode,  // ui is config data
+    input  wire        clr,      // config: clear all bits
+    input  wire        group_n,  // config: low writes the word that word_n selects
+    input  wire [14:0] word_n,
+    input  wire [7:0]  d,        // config data
     input  wire [7:0]  ui,
     input  wire [9:0]  ex,       // out of CLBs 4g+3 (bit g) and 4g+1 (bit 5+g) of all groups
     input  wire [3:0]  q_below,  // q of the group before
@@ -36,18 +37,18 @@ module tlablab_ufpga_group (
 );
 
   wire        clr_b;
-  wire [7:0]  d;         // config data, 0 while the fabric runs
+  wire [14:0] wl;
   wire [23:0] cfg;
   wire [3:0]  line;
 
   tlablab_ufpga_buf #(.STRENGTH(2)) u_clr_b (.a(clr), .x(clr_b));
-  for (genvar i = 0; i < 8; i++) begin : g_d
+  for (genvar w = 0; w < 15; w++) begin : g_wl
 `ifdef UFPGA_PDK_CELLS
     /* verilator lint_off PINMISSING */
-    (* keep *) sg13cmos5l_and2_1 u_d (.X(d[i]), .A(ui[i]), .B(cfg_mode));
+    (* keep *) sg13cmos5l_nor2_1 u_wl (.Y(wl[w]), .A(group_n), .B(word_n[w]));
     /* verilator lint_on PINMISSING */
 `else
-    assign d[i] = ui[i] & cfg_mode;
+    assign wl[w] = ~(group_n | word_n[w]);
 `endif
   end
 

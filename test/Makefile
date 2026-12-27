@@ -31,6 +31,8 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+# The group macro is a black box in the netlist above
+VERILOG_SOURCES += $(PWD)/../macros/group/nl/tlablab_ufpga_group.nl.v
 
 endif
 

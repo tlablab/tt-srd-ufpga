@@ -10,12 +10,12 @@ You can also include images in this folder and reference them in the markdown. E
 ## How it works
 
 uFPGA is a micro FPGA with 20 configurable logic blocks (CLBs) in one tile, built only from the standard cells of the
-PDK. Each CLB has a 4-input lookup table (LUT4) with a programmable source on each input, followed by an optional
-register.
+PDK. The CLBs are in groups of four, and the groups are five copies of one hard macro. Each CLB has a 4-input lookup
+table (LUT4) with a programmable source on each input, followed by an optional register.
 
-The CLBs, *n* = 0 to 19, are in 5 groups of four (0-3, 4-7, ...). Each group has four lines that bring in signals from
-outside. A line carries any input pin, or any of the 10 exports: every group exports the outputs of its second and fourth
-CLB. LUT input j of CLB *n* picks one of four sources:
+The CLBs are numbered *n* = 0 to 19, so the groups are CLBs 0-3, 4-7 and so on. Each group has four lines that bring in
+signals from outside. A line carries any input pin, or any of the 10 exports: every group exports the outputs of its
+second and fourth CLB. LUT input j of CLB *n* picks one of four sources:
 
 | `isel` | Source |
 | --- | --- |
@@ -86,7 +86,7 @@ From static timing analysis of the layout in the slowest corner (1.08 V, 125 °C
 
 - from register to register through the 4 CLBs of a group: 6.8 ns
 - from `ui_in` through a line and the 4 CLBs of a group to an output: 8.5 ns, plus the delay of the chip's own pins
-- every further CLB in a combinational path adds up to 1.8 ns, and every further line up to 1.4 ns
+- every further CLB in a combinational path adds up to 1.8 ns, and every further line up to 1.8 ns
 
 So a path of up to 5 CLBs between registers always fits into the 20 ns of a 50 MHz clock, whichever way it goes. For
 longer ones, add up the numbers above.

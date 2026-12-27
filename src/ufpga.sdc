@@ -7,7 +7,9 @@ source $::env(SCRIPTS_DIR)/base.sdc
 set_disable_timing [get_cells -hierarchical {*.u_set *.u_clr}]
 
 # The write pulse is made from clk, but it is no clock: no clock tree behind it.
-set_sense -type clock -stop_propagation -clocks [get_clocks $::env(CLOCK_PORT)] [get_pins u_pulse/Y]
+if {$::env(DESIGN_NAME) eq "tt_um_tlablab_ufpga"} {
+    set_sense -type clock -stop_propagation -clocks [get_clocks $::env(CLOCK_PORT)] [get_pins u_pulse/Y]
+}
 
 # Exports into the lines of the groups (tlablab_ufpga_group): a configuration can
 # lead signals through these any number of times, or in a circle. So the reports

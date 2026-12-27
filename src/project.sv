@@ -4,8 +4,8 @@
  *
  * uFPGA: a micro FPGA fabric for a single Tiny Tapeout tile.
  *
- * 20 LUT4 CLBs in 5 groups of four (tlablab_ufpga_group), made of standard
- * cells only.
+ * 20 LUT4 CLBs in 5 groups of four, made of standard cells only. The groups are
+ * five copies of one hard macro (tlablab_ufpga_group, macros/group).
  *
  * Fabric
  *   Inside a group and to the group before it, CLBs are wired directly, as one
@@ -78,8 +78,8 @@ module tt_um_tlablab_ufpga (
   // ---------------------------------------------------------------------------
   // Config write strobes
   // ---------------------------------------------------------------------------
-  // The write pulse passes one gate per group (or the one for clear) and one per
-  // word. All other inputs of these gates are stable during the pulse, so there
+  // The write pulse passes one gate per group (or the one for clear), and in the
+  // group one per word. All other inputs of these gates are stable during the pulse, so there
   // are no glitches.
   wire [7:0]                     a = uio_in;
   wire                           pulse;
@@ -88,7 +88,7 @@ module tt_um_tlablab_ufpga (
   wire [N_GROUP-1:0]             sel;
   wire [N_GROUP-1:0]             group_n;
   wire [N_WORD-1:0]              word_n;
-  wire [N_GROUP*N_WORD-1:0]      wl;  // word w of group g is bit 15g+w
+  wire [7:0]                     d;  // config data, 0 while the fabric runs
 
 `ifdef UFPGA_PDK_CELLS
   /* verilator lint_off PINMISSING */
@@ -117,10 +117,13 @@ module tt_um_tlablab_ufpga (
   end
 
   for (genvar w = 0; w < N_WORD; w++) begin : g_word
-    (* keep *) sg13cmos5l_nand2_1 u_word_n (.Y(word_n[w]), .A(lo[w%4]), .B(hi[w/4]));
-    for (genvar g = 0; g < N_GROUP; g++) begin : g_wl
-      (* keep *) sg13cmos5l_nor2_1 u_wl (.Y(wl[N_WORD*g+w]), .A(group_n[g]), .B(word_n[w]));
-    end
+    (* keep *) sg13cmos5l_nand2_2 u_word_n (.Y(word_n[w]), .A(lo[w%4]), .B(hi[w/4]));
+  end
+
+  for (genvar i = 0; i < 8; i++) begin : g_d
+    wire x;
+    (* keep *) sg13cmos5l_and2_1 u_d   (.X(x), .A(ui[i]), .B(cfg_mode));
+    (* keep *) sg13cmos5l_buf_4  u_buf (.X(d[i]), .A(x));
   end
   /* verilator lint_on PINMISSING */
 `else
@@ -130,11 +133,11 @@ module tt_um_tlablab_ufpga (
   for (genvar g = 0; g < N_GROUP; g++) begin : g_sel
     assign sel[g]     = a[7:4] == 4'(g);
     assign group_n[g] = ~(pulse & sel[g]);
-    assign wl[N_WORD*g+:N_WORD] = ~({N_WORD{group_n[g]}} | word_n);
   end
   for (genvar w = 0; w < N_WORD; w++) begin : g_word
     assign word_n[w] = a[3:0] != 4'(w);
   end
+  assign d = ui & {8{cfg_mode}};
 `endif
 
   // ---------------------------------------------------------------------------
@@ -149,8 +152,8 @@ module tt_um_tlablab_ufpga (
   for (genvar g = 0; g < N_GROUP; g++) begin : g_group
     localparam int BELOW = (g + N_GROUP - 1) % N_GROUP;
     tlablab_ufpga_group u_group (
-        .clk(fabric_clk), .rst_n(fabric_rst_n), .clr(clr), .wl(wl[N_WORD*g+:N_WORD]), .cfg_mode(cfg_mode), .ui(ui), .ex(ex),
-        .q_below(q[4*BELOW+:4]), .out(out[4*g+:4]), .q(q[4*g+:4])
+        .clk(fabric_clk), .rst_n(fabric_rst_n), .clr(clr), .group_n(group_n[g]), .word_n(word_n), .d(d), .ui(ui),
+        .ex(ex), .q_below(q[4*BELOW+:4]), .out(out[4*g+:4]), .q(q[4*g+:4])
     );
     tlablab_ufpga_buf #(.STRENGTH(4)) u_ex3 (.a(out[4*g+3]), .x(ex[g]));
     tlablab_ufpga_buf #(.STRENGTH(4)) u_ex1 (.a(out[4*g+1]), .x(ex[N_GROUP+g]));
