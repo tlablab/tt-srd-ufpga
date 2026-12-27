@@ -121,7 +121,7 @@ pub fn inspector(ui: &mut Ui, s: &Session, v: &Values, n: usize, waves: &mut Wav
     let c = &p.bits.0[n];
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("CLB {n}")).heading());
-        ui.label(RichText::new(format!("column {}, row {}", n / ROWS, n % ROWS)).small().color(FAINT));
+        ui.label(RichText::new(format!("group {}", n / GROUP)).small().color(FAINT));
     });
     let Some(u) = &p.uses[n] else {
         ui.label(RichText::new("Not used").color(DIM));
@@ -194,11 +194,13 @@ pub fn inspector(ui: &mut Ui, s: &Session, v: &Values, n: usize, waves: &mut Wav
     }
 
     heading(ui, "Configuration");
-    let words: Vec<String> = c.words().iter().map(|(w, d)| format!("{:02X} {d:02X}", address(n, *w))).collect();
+    let all = p.bits.words(n / GROUP);
+    let words = (0..3).map(|w| 3 * (n % GROUP) + w).map(|w| format!("{:02X} {:02X}", address(n / GROUP, w), all[w]));
+    let words: Vec<String> = words.collect();
     let sel: String = c.sel.iter().rev().map(|s| s.to_string()).collect();
     ui.label(RichText::new(format!("lut {:04X}  sources {sel}  ff {}", c.lut, c.ff as u8)).monospace());
     ui.label(RichText::new(format!("writes {}", words.join(", "))).monospace())
-        .on_hover_text("uio_in and ui_in of each write, in hex");
+        .on_hover_text("uio_in and ui_in of each write, in hex. The registers and lines of a group are in three more");
     if u.tap.age > 0 && !u.relay {
         ui.label(RichText::new(format!("Design signal: {}", p.net.name(Tap { age: 1, ..u.tap }))).small().color(DIM));
     }
@@ -234,7 +236,7 @@ pub fn pins(ui: &mut Ui, ports: &[PortBit], settings: &mut Settings, free: &mut 
     let mut changed = false;
     ui.label(
         RichText::new(
-            "Automatic pins fit best: each LUT input reaches only two of the input pins, and each output pin belongs to one CLB.",
+            "Automatic pins fit best: each output pin belongs to one CLB.",
         )
         .color(DIM),
     );
@@ -319,13 +321,7 @@ pub fn settings(ui: &mut Ui, settings: &mut Settings, options: &mut Options) -> 
         &mut options.max_latency,
         40,
         "clocks of latency at most",
-        "Signals only cross from one group of four CLBs to the next through a register. Letting all outputs come some clocks late gives them time to travel",
-    );
-    slider(
-        &mut options.max_jumpers,
-        8,
-        "jumper wires at most",
-        "Signals only run forward along the chain of CLBs. A wire outside the chip, from an output pin to a free input pin, brings one back",
+        "Only four signals can come into a group of CLBs on its lines. Letting all outputs come some clocks late allows others to travel from group to group through registers",
     );
     ui.add(Slider::new(&mut options.seconds, 2.0..=300.0).logarithmic(true).fixed_decimals(0).text("seconds of search at most"));
     if ui.button("Defaults").clicked() {

@@ -4,53 +4,43 @@
  *
  * uFPGA: a micro FPGA fabric for a single Tiny Tapeout tile.
  *
- * 57 LUT4 CLBs with programmable inputs (tlablab_ufpga_clb, one hard macro per
- * CLB) in a 3 x 19 grid (tlablab_ufpga_array) that fills the tile, below one
- * row of standard cells with input buffers and the config address decoder.
+ * 20 LUT4 CLBs in 5 groups of four (tlablab_ufpga_group), made of standard
+ * cells only.
  *
  * Fabric
- *   The CLBs form one chain, n = 0..56. LUT input j of CLB n picks one of:
- *     0: ui_in[2j]
- *     1: ui_in[2j+1]
- *     2: out of CLB n-1-j if it is in the same group of four (combinational if
- *        that CLB is), otherwise q of CLB (n-1-j) mod 57
- *     3: q of CLB (n-j) mod 57 (registered; j = 0 is the CLB's own register)
- *   Group g is CLBs 4g..4g+3, CLB 56 is alone. Combinational paths stay in a
- *   group and only run from lower to higher CLBs, so no configuration makes a
- *   combinational loop and the longest path is 4 CLBs.
+ *   Inside a group and to the group before it, CLBs are wired directly, as one
+ *   chain n = 0..19 that wraps around. Everything else comes into a group on
+ *   four lines, each of which carries any input pin or any of the ten exports:
+ *   out of CLBs 4g+3 and 4g+1. See tlablab_ufpga_group.sv.
+ *   Exports can be combinational, so a configuration CAN make a combinational
+ *   loop. uFPGA Studio never does.
  *
  * Pins, rst_n = 1 (run)
  *   ui_in[7:0]             fabric inputs
- *   {uio_out, uo_out}[g]   out of CLB 4g+3, the last one of group g (g = 0..13)
- *   uio_out[6]             out of CLB 56
- *   uio_out[7]             q of CLB 56
+ *   {uio_out, uo_out}      out of CLBs 3, 7, 11, 15, 19, 1, 5, 9, 13, 17,
+ *                          0, 2, 4, 6, 8, 10 (bit 0 first)
  *
  * Pins, rst_n = 0 (configure; the user registers are held at 0)
  *   uio_in[7:0]            address, uio is an input
  *   ui_in[7:0]             data
  *   clk = 1                writes the addressed config word
  *   Address and data must be stable from before clk rises until after it has
- *   fallen, and clk must be low when rst_n changes. A reset without writing is
- *   a low pulse on rst_n with clk low, or with address 0xFF.
+ *   fallen, and clk must be low when rst_n changes.
  *
- * Address: {row[3:0],         word[1:0], col[1:0]} for rows 0-15 (col = 0-2) and
- *          {col[1:0], row-16, word[1:0], 2'b11}    for rows 16-18
- *   CLB n is in column n / 19, row n % 19.
- *   word 0: data = {lut[11:8],  lut[3:0]}
- *   word 1: data = {lut[15:12], lut[7:4]}, ff_en = 0
- *   word 3: data = {lut[15:12], lut[7:4]}, ff_en = 1
- *   word 2: data[2j] = source of LUT input j, bit 1; data[2j+1] = bit 0
- * The configuration is undefined at power-up.
+ * Address: {1'b0, group[2:0], word[3:0]}, group = 0-4, word = 0-14
+ *          0x80  clears the whole configuration
+ *          0xFF  does nothing (so do the other unused ones, up to 0x7F)
+ * A write only sets bits: clear first. The configuration is undefined at
+ * power-up.
+ * Order: clear, then words 12-14 of all groups, then words 2, 5, 8 and 11, then
+ * the LUTs. That way, all paths that exist while loading also exist in the
+ * finished configuration. In another order, loops can close for some time, and
+ * oscillate.
  */
 
 `default_nettype none
 
 module tt_um_tlablab_ufpga (
-`ifdef USE_POWER_PINS
-    // Defined only by LibreLane, to connect the array's power pins
-    inout  wire       VPWR,
-    inout  wire       VGND,
-`endif
     input  wire [7:0] ui_in,    // Dedicated inputs
     output wire [7:0] uo_out,   // Dedicated outputs
     input  wire [7:0] uio_in,   // IOs: Input path
@@ -61,125 +51,124 @@ module tt_um_tlablab_ufpga (
     input  wire       rst_n     // reset_n - low to reset
 );
 
-  localparam int N_COL = 3;
-  localparam int N_ROW = 19;
+  localparam int N_GROUP = 5;
+  localparam int N_WORD  = 15;
 
   // ---------------------------------------------------------------------------
-  // Buffers for the nets that go to every CLB, and the config address decoder
+  // Buffers for nets that go everywhere
   // ---------------------------------------------------------------------------
-  // One active-low line per row, and one per column and word. Only the word
-  // lines carry the write pulse, and each of them is a single gate with inputs
-  // that are stable while clk is high, so they are free of glitches.
-  wire [7:0]       ui;         // fabric inputs, and config data
-  wire             ff_en;      // config data: 9th bit of word 1
-  wire             clb_clk;
-  wire             clb_rst_n;
-  wire [N_ROW-1:0] row_n;
-  wire [8:0]       word_n;     // 3 per column
+  wire [7:0] ui;
+  wire       fabric_clk;  // the whole clock tree of the 20 registers
+  wire       fabric_rst_n;
+  wire       cfg_mode;
 
-`ifndef SYNTHESIS
-  assign ui        = ui_in;
-  assign ff_en     = uio_in[3];
-  assign clb_clk   = clk;
-  assign clb_rst_n = rst_n;
-  assign uio_oe    = {8{rst_n}};
-
-  wire       top_rows = &uio_in[1:0];  // rows 16-18
-  wire [1:0] col      = top_rows ? uio_in[7:6] : uio_in[1:0];
-  wire [1:0] word     = uio_in[3:2];
-  wire       write    = clk & ~rst_n;
-
-  for (genvar r = 0; r < N_ROW; r++) begin : g_row
-    if (r < 16) assign row_n[r] = ~(~top_rows & (uio_in[7:4] == 4'(r)));
-    else        assign row_n[r] = ~(top_rows & (uio_in[5:4] == 2'(r)));
+  for (genvar i = 0; i < 8; i++) begin : g_ui
+    tlablab_ufpga_buf #(.STRENGTH(4)) u_ui (.a(ui_in[i]), .x(ui[i]));
   end
-
-  for (genvar c = 0; c < N_COL; c++) begin : g_col
-    assign word_n[3*c+0] = ~(write & (col == 2'(c)) & (word == 2'd0));
-    assign word_n[3*c+1] = ~(write & (col == 2'(c)) & word[0]);
-    assign word_n[3*c+2] = ~(write & (col == 2'(c)) & (word == 2'd2));
-  end
+  tlablab_ufpga_buf #(.STRENGTH(8)) u_clk (.a(clk), .x(fabric_clk));
+  tlablab_ufpga_buf #(.STRENGTH(4)) u_rst (.a(rst_n), .x(fabric_rst_n));
+`ifdef UFPGA_PDK_CELLS
+  /* verilator lint_off PINMISSING */
+  (* keep *) sg13cmos5l_inv_4 u_cfg_mode (.Y(cfg_mode), .A(rst_n));
+  /* verilator lint_on PINMISSING */
 `else
-  // The same in cells of the one row above the CLBs: mapped by hand to fit, and
-  // placed by macros/array/place_glue.py
-  wire [7:0] a = {uio_in[1:0], uio_in[3:2], uio_in[7:4]};  // {col, word, row}
-  wire       a2_n, a3_n, a6_n, a7_n;
-  wire       top;             // rows 16-18
-  wire [3:0] lo;              // a[1:0] == n
-  wire [3:0] hi;              // a[3:2] == n, rows 0-15
-  wire [2:0] top_col_n;       // a[3:2] == n, rows 16-18
-  wire [2:0] col;
-  wire       word0, word2, write;
+  assign cfg_mode = ~rst_n;
+`endif
 
-  for (genvar i = 0; i < 8; i++) begin : g_buf
-    (* keep *) sg13cmos5l_buf_8 u_ui (.X(ui[i]), .A(ui_in[i]));
-    (* keep *) sg13cmos5l_buf_1 u_oe (.X(uio_oe[i]), .A(rst_n));
-  end
-  (* keep *) sg13cmos5l_buf_8 u_clk (.X(clb_clk), .A(clk));
-  (* keep *) sg13cmos5l_buf_2 u_rst (.X(clb_rst_n), .A(rst_n));
-  (* keep *) sg13cmos5l_buf_2 u_ff_en (.X(ff_en), .A(a[5]));
+  // ---------------------------------------------------------------------------
+  // Config write strobes
+  // ---------------------------------------------------------------------------
+  // The write pulse passes one gate per group (or the one for clear) and one per
+  // word. All other inputs of these gates are stable during the pulse, so there
+  // are no glitches.
+  wire [7:0]                     a = uio_in;
+  wire                           pulse;
+  wire                           clr_sel;
+  wire                           clr;
+  wire [N_GROUP-1:0]             sel;
+  wire [N_GROUP-1:0]             group_n;
+  wire [N_WORD-1:0]              word_n;
+  wire [N_GROUP*N_WORD-1:0]      wl;  // word w of group g is bit 15g+w
 
-  (* keep *) sg13cmos5l_inv_1 u_a2_n (.Y(a2_n), .A(a[2]));
-  (* keep *) sg13cmos5l_inv_1 u_a3_n (.Y(a3_n), .A(a[3]));
-  (* keep *) sg13cmos5l_inv_1 u_a6_n (.Y(a6_n), .A(a[6]));
-  (* keep *) sg13cmos5l_inv_1 u_a7_n (.Y(a7_n), .A(a[7]));
-  (* keep *) sg13cmos5l_and2_1 u_top (.X(top), .A(a[7]), .B(a[6]));
+`ifdef UFPGA_PDK_CELLS
+  /* verilator lint_off PINMISSING */
+  (* keep *) sg13cmos5l_nor2b_2 u_pulse   (.Y(pulse), .A(rst_n), .B_N(clk));
+  (* keep *) sg13cmos5l_nor2b_1 u_clr_sel (.Y(clr_sel), .A(a[6]), .B_N(a[7]));
+  (* keep *) sg13cmos5l_and2_2  u_clr     (.X(clr), .A(pulse), .B(clr_sel));
 
+  wire [3:0] lo, hi;  // a[1:0] == n, a[3:2] == n
   (* keep *) sg13cmos5l_nor2_1  u_lo0 (.Y(lo[0]), .A(a[1]), .B(a[0]));
   (* keep *) sg13cmos5l_nor2b_1 u_lo1 (.Y(lo[1]), .A(a[1]), .B_N(a[0]));
   (* keep *) sg13cmos5l_nor2b_1 u_lo2 (.Y(lo[2]), .A(a[0]), .B_N(a[1]));
   (* keep *) sg13cmos5l_and2_1  u_lo3 (.X(lo[3]), .A(a[1]), .B(a[0]));
-  (* keep *) sg13cmos5l_nor3_1  u_hi0 (.Y(hi[0]), .A(a[3]), .B(a[2]), .C(top));
-  (* keep *) sg13cmos5l_nor3_1  u_hi1 (.Y(hi[1]), .A(a[3]), .B(a2_n), .C(top));
-  (* keep *) sg13cmos5l_nor3_1  u_hi2 (.Y(hi[2]), .A(a3_n), .B(a[2]), .C(top));
-  (* keep *) sg13cmos5l_nor3_1  u_hi3 (.Y(hi[3]), .A(a3_n), .B(a2_n), .C(top));
+  (* keep *) sg13cmos5l_nor2_1  u_hi0 (.Y(hi[0]), .A(a[3]), .B(a[2]));
+  (* keep *) sg13cmos5l_nor2b_1 u_hi1 (.Y(hi[1]), .A(a[3]), .B_N(a[2]));
+  (* keep *) sg13cmos5l_nor2b_1 u_hi2 (.Y(hi[2]), .A(a[2]), .B_N(a[3]));
+  (* keep *) sg13cmos5l_and2_1  u_hi3 (.X(hi[3]), .A(a[3]), .B(a[2]));
 
-  for (genvar r = 0; r < N_ROW; r++) begin : g_row
-    if (r < 16) begin : g_hi
-      (* keep *) sg13cmos5l_nand2_1 u_row (.Y(row_n[r]), .A(lo[r%4]), .B(hi[r/4]));
-    end else begin : g_top
-      (* keep *) sg13cmos5l_nand2_1 u_row (.Y(row_n[r]), .A(lo[r%4]), .B(top));
+  wire [2:0] a_n;
+  for (genvar i = 0; i < 3; i++) begin : g_a_n
+    (* keep *) sg13cmos5l_inv_1 u_a_n (.Y(a_n[i]), .A(a[4+i]));
+  end
+  for (genvar g = 0; g < N_GROUP; g++) begin : g_sel
+    wire [2:0] m = {g[2] ? a_n[2] : a[6], g[1] ? a_n[1] : a[5], g[0] ? a_n[0] : a[4]};
+    (* keep *) sg13cmos5l_nor4_1  u_sel (.Y(sel[g]), .A(a[7]), .B(m[2]), .C(m[1]), .D(m[0]));
+    (* keep *) sg13cmos5l_nand2_2 u_group_n (.Y(group_n[g]), .A(pulse), .B(sel[g]));
+  end
+
+  for (genvar w = 0; w < N_WORD; w++) begin : g_word
+    (* keep *) sg13cmos5l_nand2_1 u_word_n (.Y(word_n[w]), .A(lo[w%4]), .B(hi[w/4]));
+    for (genvar g = 0; g < N_GROUP; g++) begin : g_wl
+      (* keep *) sg13cmos5l_nor2_1 u_wl (.Y(wl[N_WORD*g+w]), .A(group_n[g]), .B(word_n[w]));
     end
   end
-
-  (* keep *) sg13cmos5l_nand3_1 u_tc0 (.Y(top_col_n[0]), .A(top), .B(a3_n), .C(a2_n));
-  (* keep *) sg13cmos5l_nand3_1 u_tc1 (.Y(top_col_n[1]), .A(top), .B(a3_n), .C(a[2]));
-  (* keep *) sg13cmos5l_nand3_1 u_tc2 (.Y(top_col_n[2]), .A(top), .B(a[3]), .C(a2_n));
-  (* keep *) sg13cmos5l_o21ai_1 u_col0 (.Y(col[0]), .A1(a[7]), .A2(a[6]), .B1(top_col_n[0]));
-  (* keep *) sg13cmos5l_o21ai_1 u_col1 (.Y(col[1]), .A1(a[7]), .A2(a6_n), .B1(top_col_n[1]));
-  (* keep *) sg13cmos5l_o21ai_1 u_col2 (.Y(col[2]), .A1(a7_n), .A2(a[6]), .B1(top_col_n[2]));
-
-  (* keep *) sg13cmos5l_nor2_1  u_word0 (.Y(word0), .A(a[5]), .B(a[4]));
-  (* keep *) sg13cmos5l_nor2b_1 u_word2 (.Y(word2), .A(a[4]), .B_N(a[5]));
-  (* keep *) sg13cmos5l_nor2b_2 u_write (.Y(write), .A(rst_n), .B_N(clk));
-
-  for (genvar c = 0; c < N_COL; c++) begin : g_col
-    (* keep *) sg13cmos5l_nand3_1 u_word0 (.Y(word_n[3*c+0]), .A(col[c]), .B(word0), .C(write));
-    (* keep *) sg13cmos5l_nand3_1 u_word1 (.Y(word_n[3*c+1]), .A(col[c]), .B(a[4]), .C(write));
-    (* keep *) sg13cmos5l_nand3_1 u_word2 (.Y(word_n[3*c+2]), .A(col[c]), .B(word2), .C(write));
+  /* verilator lint_on PINMISSING */
+`else
+  assign pulse   = clk & ~rst_n;
+  assign clr_sel = a[7] & ~a[6];
+  assign clr     = pulse & clr_sel;
+  for (genvar g = 0; g < N_GROUP; g++) begin : g_sel
+    assign sel[g]     = a[7:4] == 4'(g);
+    assign group_n[g] = ~(pulse & sel[g]);
+    assign wl[N_WORD*g+:N_WORD] = ~({N_WORD{group_n[g]}} | word_n);
+  end
+  for (genvar w = 0; w < N_WORD; w++) begin : g_word
+    assign word_n[w] = a[3:0] != 4'(w);
   end
 `endif
 
   // ---------------------------------------------------------------------------
-  // The CLBs
+  // The groups
   // ---------------------------------------------------------------------------
-  wire [15:0] po;
+  /* verilator lint_off UNOPTFLAT */
+  wire [4*N_GROUP-1:0] out;
+  wire [2*N_GROUP-1:0] ex;
+  /* verilator lint_on UNOPTFLAT */
+  wire [4*N_GROUP-1:0] q;
 
-  tlablab_ufpga_array u_array (
-`ifdef USE_POWER_PINS
-      .VPWR(VPWR), .VGND(VGND),
-`endif
-      .clk(clb_clk), .rst_n(clb_rst_n),
-      .ui(ui), .ui_r({ui[3], ui[1:0]}), .ff_en(ff_en), .row_n(row_n), .word_n(word_n),
-      .po(po)
-  );
+  for (genvar g = 0; g < N_GROUP; g++) begin : g_group
+    localparam int BELOW = (g + N_GROUP - 1) % N_GROUP;
+    tlablab_ufpga_group u_group (
+        .clk(fabric_clk), .rst_n(fabric_rst_n), .clr(clr), .wl(wl[N_WORD*g+:N_WORD]), .cfg_mode(cfg_mode), .ui(ui), .ex(ex),
+        .q_below(q[4*BELOW+:4]), .out(out[4*g+:4]), .q(q[4*g+:4])
+    );
+    tlablab_ufpga_buf #(.STRENGTH(4)) u_ex3 (.a(out[4*g+3]), .x(ex[g]));
+    tlablab_ufpga_buf #(.STRENGTH(4)) u_ex1 (.a(out[4*g+1]), .x(ex[N_GROUP+g]));
+  end
 
-  assign uo_out       = po[7:0];
-  assign uio_out[6:0] = po[14:8];
-`ifndef SYNTHESIS
-  assign uio_out[7]   = po[15];
+  wire [15:0] pins = {out[10], out[8], out[6], out[4], out[2], out[0], ex};
+`ifdef UFPGA_PDK_CELLS
+  /* verilator lint_off PINMISSING */
+  // Not tlablab_ufpga_buf: Yosys would put another buffer between it and the pin
+  for (genvar i = 0; i < 8; i++) begin : g_pin
+    (* keep *) sg13cmos5l_buf_1 u_oe  (.X(uio_oe[i]), .A(rst_n));
+    (* keep *) sg13cmos5l_buf_1 u_uo  (.X(uo_out[i]), .A(pins[i]));
+    (* keep *) sg13cmos5l_buf_1 u_uio (.X(uio_out[i]), .A(pins[8+i]));
+  end
+  /* verilator lint_on PINMISSING */
 `else
-  (* keep *) sg13cmos5l_buf_1 u_q (.X(uio_out[7]), .A(po[15]));  // the only output that the CLBs use too
+  assign uio_oe = {8{rst_n}};
+  assign {uio_out, uo_out} = pins;
 `endif
 
   // List all unused inputs to prevent warnings

@@ -3,7 +3,7 @@ project:
   title: "uFPGA" # Project title
   author: "Samuel Darrall" # Your name
   discord: "" # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description: "Micro FPGA: 57 LUT4 logic blocks with programmable inputs, each a hard macro" # One line description of what your project does
+  description: "Micro FPGA: 20 LUT4 logic blocks in groups of four, with programmable inputs" # One line description of what your project does
   language: "SystemVerilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz: 50000000 # Clock frequency in Hz (or 0 if not applicable)
 
@@ -16,9 +16,11 @@ project:
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
-  # The CLBs (src/tlablab_ufpga_array.sv and tlablab_ufpga_clb.sv) are not listed: they are hard macros, see macros/.
   source_files:
     - "project.sv"
+    - "tlablab_ufpga_group.sv"
+    - "tlablab_ufpga_clb.sv"
+    - "tlablab_ufpga_prims.sv"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
@@ -39,19 +41,19 @@ pinout:
   uo[2]: "CLB11"
   uo[3]: "CLB15"
   uo[4]: "CLB19"
-  uo[5]: "CLB23"
-  uo[6]: "CLB27"
-  uo[7]: "CLB31"
+  uo[5]: "CLB1"
+  uo[6]: "CLB5"
+  uo[7]: "CLB9"
 
   # Bidirectional pins
-  uio[0]: "CLB35 / CFG_ADDR0"
-  uio[1]: "CLB39 / CFG_ADDR1"
-  uio[2]: "CLB43 / CFG_ADDR2"
-  uio[3]: "CLB47 / CFG_ADDR3"
-  uio[4]: "CLB51 / CFG_ADDR4"
-  uio[5]: "CLB55 / CFG_ADDR5"
-  uio[6]: "CLB56 / CFG_ADDR6"
-  uio[7]: "CLB56_Q / CFG_ADDR7"
+  uio[0]: "CLB13 / CFG_ADDR0"
+  uio[1]: "CLB17 / CFG_ADDR1"
+  uio[2]: "CLB0 / CFG_ADDR2"
+  uio[3]: "CLB2 / CFG_ADDR3"
+  uio[4]: "CLB4 / CFG_ADDR4"
+  uio[5]: "CLB6 / CFG_ADDR5"
+  uio[6]: "CLB8 / CFG_ADDR6"
+  uio[7]: "CLB10 / CFG_ADDR7"
 
 # Do not change!
 yaml_version: 6

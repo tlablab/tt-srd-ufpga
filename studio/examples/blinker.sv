@@ -1,5 +1,5 @@
-// A 40-bit counter nearly fills the chip. At 50 MHz the
-// LED changes every 3 hours.
+// A 15-bit counter nearly fills the chip. At 50 MHz the
+// LED changes every 0.3 ms: clock it slower to see it blink.
 
 module blinker (
   input  logic clk,
@@ -7,12 +7,12 @@ module blinker (
   output logic led
 );
 
-  logic [39:0] count;
+  logic [14:0] count;
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) count <= '0;
     else        count <= count + 1'b1;
 
-  assign led = count[39];
+  assign led = count[14];
 
 endmodule

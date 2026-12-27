@@ -9,39 +9,40 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-uFPGA is a micro FPGA with 57 configurable logic blocks (CLBs) in one tile. Each CLB has a 4-input lookup table
-(LUT4) with a programmable source on each input, followed by an optional register. Every CLB is its own hard macro
-(65.28 x 7.56 um), and the macros sit in a 3 x 19 grid that covers all of the tile except for one row of cells.
+uFPGA is a micro FPGA with 20 configurable logic blocks (CLBs) in one tile, built only from the standard cells of the
+PDK. Each CLB has a 4-input lookup table (LUT4) with a programmable source on each input, followed by an optional
+register.
 
-Each CLB keeps 25 configuration bits:
-
-| Name | Bits | Meaning |
-| --- | --- | --- |
-| `isel` | 8 | Bits 2j+1..2j pick the source of LUT input j (table below) |
-| `ff_en` | 1 | 1 = output is registered, 0 = output is combinational |
-| `lut` | 16 | Truth table: output is `lut[in]`, where `in = {in3, in2, in1, in0}` |
-
-The CLBs form a chain, *n* = 0 to 56, in groups of four (0-3, 4-7, ...; CLB 56 is alone). LUT input j of CLB *n*
-picks one of four sources:
+The CLBs, *n* = 0 to 19, are in 5 groups of four (0-3, 4-7, ...). Each group has four lines that bring in signals from
+outside. A line carries any input pin, or any of the 10 exports: every group exports the outputs of its second and fourth
+CLB. LUT input j of CLB *n* picks one of four sources:
 
 | `isel` | Source |
 | --- | --- |
-| 0 | `ui_in[2j]` |
-| 1 | `ui_in[2j+1]` |
-| 2 | output of CLB *n-1-j* if it is in the same group (combinational if that CLB is), otherwise the register of CLB *(n-1-j) mod 57* |
-| 3 | register of CLB *(n - j) mod 57*: input 0 sees the CLB's own register, input 1 the previous CLB's |
+| 0 | register of CLB *(n - j) mod 20*: input 0 sees the CLB's own register, input 1 the previous CLB's |
+| 1 | output of CLB *n-1-j* if it is in the same group (combinational if that CLB is), otherwise the register of CLB *(n-1-j) mod 20* |
+| 2 | line *(j+1) mod 4* of the group |
+| 3 | line *j* of the group |
 
-Combinational paths stay inside a group and only go from lower to higher CLBs, so no configuration can make a
-combinational loop, and the longest path is 4 CLBs.
+Each line has a 5-bit code, `lsel`:
 
-The last CLB of each group drives an output pin, and it can select the outputs of the other three:
-
-| Pin | Shows |
+| `lsel` | The line carries |
 | --- | --- |
-| `uo_out[g]`, g = 0-7 | output of CLB *4g+3* |
-| `uio_out[g-8]`, g = 8-13 | output of CLB *4g+3* |
-| `uio_out[6]` | output of CLB 56 |
-| `uio_out[7]` | register of CLB 56 |
+| 0-7 | `ui_in[lsel]` |
+| 8-12 | output of CLB 3, 7, 11, 15, 19 |
+| 13-17 | output of CLB 1, 5, 9, 13, 17 |
+
+(18-31 are the same as 16 and 17: only the lowest bit counts.)
+
+Exports can be combinational, so a configuration can make a combinational loop. uFPGA Studio never does; take care when
+writing a configuration by hand.
+
+16 of the CLB outputs are on pins:
+
+| Pins | Show the outputs of CLBs |
+| --- | --- |
+| `uo_out[0]` to `uo_out[7]` | 3, 7, 11, 15, 19, 1, 5, 9 |
+| `uio_out[0]` to `uio_out[7]` | 13, 17, 0, 2, 4, 6, 8, 10 |
 
 ## How to test
 
@@ -49,40 +50,46 @@ The last CLB of each group drives an output pin, and it can select the outputs o
 registers are held at 0, `uio` is the configuration address (an input), `ui_in` is the data, and every high phase of
 `clk` writes the addressed 8-bit word. So stop driving `uio` before raising `rst_n`.
 
-The configuration is undefined at power-up and there is no clear: write all 57 CLBs, three words each. For each word:
+For each write:
 
 1. With `clk` low, set the address on `uio_in` and the data on `ui_in`.
 2. Raise `clk`, then lower it. Keep the address and data stable until at least 5 ns after `clk` is low again.
 
-CLB *n* is in column *n / 19* (0-2) and row *n % 19* (0-18) of the grid. Its address on `uio_in` is:
-
-| Row | `uio_in[7:6]` | `uio_in[5:4]` | `uio_in[3:2]` | `uio_in[1:0]` |
-| --- | --- | --- | --- | --- |
-| 0-15 | row, bits 3:2 | row, bits 1:0 | `word` | column |
-| 16-18 | column | row - 16 | `word` | 3 |
+The configuration is undefined at power-up, and a write can only set bits, not clear them. So start with a write to
+address 0x80, which clears everything. The address of a word is `{0, group[2:0], word[3:0]}`, with group 0-4 and:
 
 | `word` | Data |
 | --- | --- |
-| 0 | `{lut[11:8], lut[3:0]}` |
-| 1 | `{lut[15:12], lut[7:4]}`, and sets `ff_en` = 0 |
-| 3 | `{lut[15:12], lut[7:4]}`, and sets `ff_en` = 1 |
-| 2 | the source selects with the two bits of each one swapped: bit 2j = `isel[2j+1]`, bit 2j+1 = `isel[2j]` |
+| 3*c* | `lut[7:0]` of CLB *c* (0-3) of the group |
+| 3*c* + 1 | `lut[15:8]` of CLB *c* |
+| 3*c* + 2 | the four `isel` of CLB *c*; bits 2j+1..2j are for LUT input j |
+| 12, 13, 14 | bits 7:0, 15:8 and 23:16 of `{ff_en3, lsel3, ff_en2, lsel2, ff_en1, lsel1, ff_en0, lsel0}` |
+
+`lut` is the truth table: the LUT's output is `lut[in]`, where `in = {in3, in2, in1, in0}`. `ff_en`*c* = 1 puts the
+register of CLB *c* on its output, 0 the LUT.
+
+Write in this order: clear, words 12-14 of all groups, words 2, 5, 8 and 11 of all groups, then the LUTs. In another
+order, loops that the finished configuration does not have can close for some time and oscillate. Let unused LUT inputs
+select a register (`isel` 0).
 
 Then, with `clk` low, release `uio` and raise `rst_n`. To clear the CLB registers without changing the configuration,
 pulse `rst_n` while `clk` is low, or hold `uio_in` at 0xFF, which selects nothing. Change `rst_n` only while `clk` is
 low.
 
 Example, a 4-bit counter whose top bit is on `uo_out[0]`: CLB *n* (0-3) is registered and toggles when CLBs 0..*n*-1
-are all 1. Its input 0 is its own register (`isel` 3) and inputs 1..*n* are the registers of CLBs *n*-1..0 (also
-`isel` 3). The test bench (`test/test.py`) builds this and other circuits, and its `address` and `words` functions
-turn a configuration into writes.
+are all 1. Its inputs 0..*n* are the registers of CLBs *n*..0 (all `isel` 0). The test bench (`test/test.py`) builds this
+and other circuits, and its `Config` class turns a configuration into writes.
 
 ## Speed
 
-From static timing analysis in the slowest corner (1.08 V, 125 °C); the custom cells have not been measured in silicon:
+From static timing analysis of the layout in the slowest corner (1.08 V, 125 °C):
 
-- from register to register through a chain of 4 CLBs: 13.7 ns, so any configuration runs at 50 MHz
-- from `ui_in` through a chain of 4 CLBs to an output: 15.4 ns, plus the delay of the chip's own pins
+- from register to register through the 4 CLBs of a group: 6.8 ns
+- from `ui_in` through a line and the 4 CLBs of a group to an output: 8.5 ns, plus the delay of the chip's own pins
+- every further CLB in a combinational path adds up to 1.8 ns, and every further line up to 1.4 ns
+
+So a path of up to 5 CLBs between registers always fits into the 20 ns of a 50 MHz clock, whichever way it goes. For
+longer ones, add up the numbers above.
 
 ## External hardware
 

@@ -2,10 +2,8 @@
 
 # uFPGA — a micro FPGA for Tiny Tapeout
 
-A small FPGA fabric that fits in a single Tiny Tapeout tile: 57 LUT4 logic blocks (CLBs) with programmable inputs.
-Every CLB is a hard macro of its own, and a 3 x 19 grid of them fills the tile. The CLBs are built from four custom
-cells that merge the configuration bits with the multiplexers they drive. The custom cells pass DRC, LVS and SPICE
-simulation, but have not been tested in silicon.
+A small FPGA fabric that fits in a single Tiny Tapeout tile: 20 LUT4 logic blocks (CLBs) in 5 groups of four, with
+programmable inputs. It is made only of the PDK's standard cells.
 
 - [Read the documentation for project](docs/info.md)
 - [uFPGA Studio](studio/README.md): synthesis from Verilog, placement and a live view of the running chip
@@ -14,52 +12,45 @@ simulation, but have not been tested in silicon.
 
 | Path | What |
 | --- | --- |
-| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: the CLB array, config address decoder, buffers |
-| `src/tlablab_ufpga_array.sv` | The 57 CLBs and the connections between them; hardened as a macro |
-| `src/tlablab_ufpga_clb.sv` | One CLB: input multiplexers, LUT4, optional register, 25 config bits; hardened as a macro |
-| `src/config.json` | Tile build config, with the position of the array and of every cell (written by `macros/array/place_glue.py`) |
-| `src/pdn_cfg.tcl` | Tile power grid |
-| `macros/cells/` | Custom cells: views (GDS, LEF, timing, SPICE, Verilog models) and the scripts that generate and check them (`src/`) |
-| `macros/clb/` | CLB macro: placement and build config (`gen_floorplan.py`), LEF abstract (`gen_lef.py`), `harden.sh`, and the built views |
-| `macros/array/` | Array macro: wiring and build config (`gen_array.py`), LEF abstract (`gen_lef.py`), `harden.sh`, the built views, and the placement of the tile's cells (`place_glue.py`) |
+| `src/project.sv` | Top module `tt_um_tlablab_ufpga`: the 5 groups, config address decoder, buffers |
+| `src/tlablab_ufpga_group.sv` | A group: 4 CLBs, and the 4 lines that bring in signals from outside |
+| `src/tlablab_ufpga_clb.sv` | One CLB: input multiplexers, LUT4, optional register, config bits |
+| `src/tlablab_ufpga_prims.sv` | Config bit, multiplexer and buffer, as standard cells and as behavioural models |
+| `src/config.json` | Tile build config, with the position of every cell (written by `layout/place.py`) |
+| `src/ufpga.sdc` | Timing constraints |
+| `layout/` | The placer |
 | `studio/` | uFPGA Studio, the design tool for the chip (Rust) |
 | `test/` | cocotb testbench (`tb.sv`, `test.py`, with a Python model of the fabric) |
 | `info.yaml` | Tiny Tapeout metadata: top module, source list, pinout |
 
-Only `src/project.sv` is in `info.yaml`'s `source_files`: the tile build uses the hardened macro from
-`macros/array/` for the rest. RTL simulation uses all the sources (`PROJECT_SOURCES` in `test/Makefile`).
-
 ## How it fits
 
-- Rows 0-37 of the tile hold 19 rows of CLBs, two cell rows each, in 3 columns. CLBs abut on all sides.
-- Row 38, next to the pins, holds the address decoder and the buffers: 70 standard cells.
-- There are three levels: CLB, array of 57 CLBs, tile. The router could not finish the wiring between the CLBs, which
-  have hardly any space between them, so `macros/array/gen_array.py` draws it on tracks that every CLB keeps free. The
-  router only does the inside of a CLB, and row 38.
-- Each column has one VGND and one VPWR stripe on Metal4. The stripes belong to the tile's power grid.
-- Nothing is placed or resized automatically: the positions are the result of two annealing runs, one for the cells in
-  a CLB (`macros/clb/gen_floorplan.py` has the result) and one for row 38 (`macros/array/place_glue.py`).
+The cells fill 85 % of the tile, which leaves no room for a sixth group. 40 % of the cell area is the 600 config bits.
+
+- A config bit is a loop of two gates, `a21oi_1` and `nor2_1`: 9 sites wide, where the smallest latch of the PDK has 15.
+  The price is that a write can only set the bit, so there is a clear for all of them.
+- Multiplexers are `mux4_1` cells. Trees of `a22oi_1` are a little smaller, but they have twice as many pins, and the router
+  ran out of Metal2.
+- All cells are instantiated by hand with fixed names, and `layout/place.py` places them, by annealing. With OpenROAD's
+  own placement at this density, the router did not finish.
+- `GRT_LAYER_ADJUSTMENTS` keeps long wires off Metal2, which the router needs to reach the pins of the cells.
+- There is no clock tree: one buffer drives the 20 registers.
 
 ## Changing the fabric
 
-The tile build does not rebuild the macros. After changing a custom cell, `src/tlablab_ufpga_clb.sv` or
-`macros/clb/gen_floorplan.py`, rebuild the CLB, then the array, and commit the new views:
+A change of the cells or their names needs a new placement:
 
 ```sh
 pip install librelane==3.1.0rc1   # the version the GDS action uses for ihp-sg13cmos5l; needs Docker
-./macros/clb/harden.sh
-./macros/array/harden.sh
+./tt/tt_tool.py --create-user-config --pdk ihp-sg13cmos5l
+python -m librelane --dockerized --pdk ihp-sg13cmos5l --run-tag place --to Odb.ApplyDEFTemplate src/config_merged.json
+python3 layout/place.py src/runs/place   # writes src/config.json; needs g++
+./tt/tt_tool.py --create-user-config --pdk ihp-sg13cmos5l
+./tt/tt_tool.py --harden --pdk ihp-sg13cmos5l
 ```
 
-After changing `src/tlablab_ufpga_array.sv` or `macros/array/gen_array.py`, only the second one is needed.
-
-After changing the cells of row 38 in `src/project.sv`, build the tile once for its netlist (it may fail after
-synthesis), run `python3 macros/array/place_glue.py` (needs g++), then `macros/array/harden.sh`: the placement also
-chooses where the array's pins are.
-
-After a tile build, also run `python3 macros/array/check_stripes.py runs/wokwi/final/def/tt_um_tlablab_ufpga.def`. A pin
-of the array too close to a power stripe makes the flow leave out parts of the power grid, and none of its own checks
-notice.
+The sources have a behavioural version of every cell, used for simulation and by the studio's tests. The gate-level test
+checks that the cells do the same.
 
 ## Running the tests
 

@@ -1,16 +1,16 @@
-//! Placement and routing on the CLB chain.
+//! Placement and routing.
 //!
-//! The fabric has no routing apart from what the LUT inputs can select: pins, and the four CLBs before. So placement
-//! and routing are one problem. Every CLB gets a label: a signal, and how many clocks late the CLB produces it. A CLB
+//! The fabric has little routing apart from what the LUT inputs can select: the four CLBs before, and four lines per
+//! group that can carry any input pin or any export. So placement and routing are one problem. Every CLB gets a label: a signal, and how many clocks late the CLB produces it. A CLB
 //! either computes its signal or relays it from another CLB, and its register gives the same signal one clock later.
 //! A LUT input is satisfied if one of its sources carries the right signal with the right delay.
 //!
 //! Three things make designs fit that would not otherwise: signals can be computed in several places, parts of the
-//! design can run some clocks late (with all outputs late by the same amount), and wires outside the chip can take an
-//! output pin back to an input pin. Simulated annealing searches over all of them, on all processor cores.
+//! design can run some clocks late (with all outputs late by the same amount), and any export can go on any line.
+//! Simulated annealing searches over all of them, on all processor cores.
 //!
-//! The same search works for a fabric with wires between its groups ([`Outside`]). There, each group has a few lines
-//! that can carry any input pin or any export, and the search also decides what is on them.
+//! The search also works for a plain chain without lines ([`Fabric::outside`] is `None`), where LUT inputs see the input
+//! pins directly and wires outside the chip take signals back. The chip was like that before it had groups with lines.
 
 use crate::fabric::*;
 use crate::history::{self, History};
@@ -53,8 +53,6 @@ pub struct Placement {
     pub net: Netlist,
     pub fabric: Fabric,
     pub bits: Bitstream,
-    /// What each group's lines are connected to, in a fabric that has them.
-    pub lines: Vec<[Option<Source>; LINES]>,
     pub jumpers: Vec<Jumper>,
     /// Clocks that every output is late.
     pub latency: usize,
@@ -114,7 +112,6 @@ const WIRE: u8 = 0x80;
 /// Where a line from outside comes from, besides a CLB or a pin (`N`).
 const NOT_ASKED: u8 = 0xFE;
 const NOWHERE: u8 = 0xFF;
-const GROUPS: usize = N.div_ceil(GROUP);
 
 #[derive(Clone, Copy)]
 struct State {
@@ -994,13 +991,16 @@ impl<'a> Problem<'a> {
             .collect();
         let from = |o: &Outside, g: usize, l: usize| match e.lines[g][l] {
             NOT_ASKED | NOWHERE => None,
-            m if (m as usize) < N && o.registered => Some(Source::Q(m as usize)),
-            m if (m as usize) < N => Some(Source::Out(m as usize)),
+            m if (m as usize) < N => o.exports.iter().position(|&x| x == m as usize).map(|x| N_UI + x),
             _ => {
                 let input = (st.lines[g][l] >> 8) as usize - self.v;
-                st.ui.iter().position(|&c| c as usize == input).map(Source::Ui)
+                st.ui.iter().position(|&c| c as usize == input)
             }
         };
+        if let Some(o) = &self.f.outside {
+            // Unused lines show pin 0
+            bits.1 = std::array::from_fn(|g| std::array::from_fn(|l| from(o, g, l).unwrap_or(0) as u8));
+        }
         let fuzzy = |n: usize| self.fanins[n].iter().any(|f| f.2);
         let mut sure = vec![true; self.net.outputs.len()];
         for (o, out) in self.net.outputs.iter().enumerate() {
@@ -1016,10 +1016,6 @@ impl<'a> Problem<'a> {
             net: self.net.clone(),
             fabric: self.f.clone(),
             bits,
-            lines: match &self.f.outside {
-                None => vec![],
-                Some(o) => (0..self.f.clbs / GROUP).map(|g| std::array::from_fn(|l| from(o, g, l))).collect(),
-            },
             jumpers,
             latency: self.latency,
             uses,
@@ -1070,7 +1066,7 @@ fn assign(opts: &[[(u8, u8); K]; K], n: usize, choice: &mut [usize; K]) {
 // Driver
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Clocks a signal needs to go once round the chain: every group boundary takes a register.
+/// Clocks a signal needs to go once round the chain on its direct wires: every group boundary takes a register.
 pub const RING: usize = N.div_ceil(GROUP);
 
 /// Place a design, given one or more netlists of it. Prefers no wires outside the chip, then little latency.
@@ -1234,14 +1230,7 @@ pub fn place_on(fabric: &Fabric, netlists: &[Netlist], options: &Options, progre
 impl Placement {
     /// What a LUT input is connected to.
     pub fn source(&self, n: usize, j: usize) -> Source {
-        match (self.bits.0[n].sel[j], &self.fabric.outside) {
-            (h @ 0..2, None) => Source::Ui(2 * j + h as usize),
-            // Unused lines show pin 0
-            (h @ 0..2, Some(o)) => self.lines[n / GROUP][o.lines[j][h as usize]].unwrap_or(Source::Ui(0)),
-            (2, _) if same_group(n, j + 1) => Source::Out(self.fabric.near[n][j] as usize),
-            (2, _) => Source::Q(self.fabric.near[n][j] as usize),
-            _ => Source::Q(self.fabric.far[n][j] as usize),
-        }
+        self.bits.source(n, j)
     }
 
     /// The longest path that a signal has to run through in one clock: in LUTs, and in wires between groups or outside
@@ -1274,9 +1263,7 @@ impl Placement {
     }
 
     pub fn sim(&self) -> Sim {
-        let Some(o) = &self.fabric.outside else { return Sim::new(&self.bits, self.jumpers.clone()) };
-        let from = |n: usize, j: usize| if n < self.fabric.clbs { self.source(n, j) } else { Source::Ui(0) };
-        Sim::wired(&self.bits, &self.fabric, &from, if o.registered { 1 } else { 1 + o.exports.len() })
+        Sim::new(&self.bits, self.jumpers.clone())
     }
 
     /// `ui_in` for the given values of the design's inputs.

@@ -66,7 +66,7 @@ fn too_big() {
                 always_ff @(posedge clk) begin n <= n + 1'b1; m[n] <= a; q <= m[~n]; end\nendmodule\n";
     let s = synthesize(&[source(text)], &Settings::default()).unwrap();
     let e = place(&s.netlists, &Options::default(), &Progress::default()).expect_err("256 bits of memory do not fit");
-    assert!(e.contains("LUTs") && e.contains("57"), "{e}");
+    assert!(e.contains("LUTs") && e.contains("20"), "{e}");
     let e = error("module t(input logic [8:0] a, output logic q);\n  assign q = ^a;\nendmodule\n");
     assert!(e.contains('8') && e.contains("input"), "{e}");
 }

@@ -744,10 +744,6 @@ impl Studio {
                 if p.latency == 1 { "clock late" } else { "clocks late" },
                 "How much later the outputs show each value than the Verilog says",
             );
-            let wires: Vec<String> =
-                p.jumpers.iter().map(|j| format!("{} to ui_in[{}]", crate::fabric::pin_name(j.pin), j.ui)).collect();
-            let tip = if wires.is_empty() { "None needed".into() } else { format!("Connect {}", wires.join(", ")) };
-            stat(ui, p.jumpers.len().to_string(), if p.jumpers.len() == 1 { "jumper wire" } else { "jumper wires" }, &tip);
         }
     }
 
@@ -901,10 +897,9 @@ impl Studio {
     fn legend(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (color, square, text, tip) in [
-                (LUT, false, "LUT", "Round lamps, and wires left of a column: values within the same clock"),
-                (REG, true, "Register", "Square lamps, and wires right of a column: values stored at the last clock"),
-                (RELAY, true, "Passes a signal on", "CLBs that only carry a signal further along the chain"),
-                (WIRE, false, "Jumper", "Wires outside the chip, from an output pin to an input pin"),
+                (LUT, false, "LUT", "Round lamps, and wires to the left: values within the same clock"),
+                (REG, true, "Register", "Square lamps, and wires to the right: values stored at the last clock"),
+                (RELAY, true, "Passes a signal on", "CLBs that only carry a signal on to other CLBs"),
             ] {
                 let (r, a) = ui.allocate_exact_size(vec2(10.0, 14.0), egui::Sense::hover());
                 if square {

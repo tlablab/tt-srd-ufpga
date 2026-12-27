@@ -1,4 +1,4 @@
-//! The fabric as it lies on the chip: 3 columns of 19 CLBs, pins along the top edge.
+//! The fabric: its groups of CLBs from bottom to top, pins along the top edge.
 
 use super::theme::*;
 use crate::fabric::*;
@@ -43,8 +43,11 @@ pub fn title(p: &Placement, u: &Use) -> String {
 // Sizes at scale 1
 const CLB_H: f32 = 23.0;
 const ROW: f32 = 27.0;
-const GROUP_GAP: f32 = 6.0;
-const LEFT: f32 = 32.0;
+const GROUP_GAP: f32 = 12.0;
+/// Room for the wires inside a group, and for one lane for each line of each group.
+const NEAR: f32 = 32.0;
+const LANE: f32 = 5.0;
+const LEFT: f32 = NEAR + LANE * (LINES * GROUPS) as f32;
 const RIGHT: f32 = 36.0;
 const MARGIN: f32 = 18.0;
 const PINS_H: f32 = 82.0;
@@ -59,7 +62,7 @@ impl Layout {
     fn new(area: Rect, view: &View) -> Self {
         let height = PINS_H + Self::grid_height() + 2.0 * MARGIN;
         let fit = (area.height() / height).clamp(0.62, 1.7);
-        let clb_w = ((area.width() / fit - 2.0 * MARGIN) / COLS as f32 - LEFT - RIGHT).clamp(120.0, 300.0);
+        let clb_w = (area.width() / fit - 2.0 * MARGIN - LEFT - RIGHT).clamp(240.0, 480.0);
         let k = fit * view.zoom;
         let size = vec2(Self::width(clb_w), height) * k;
         let spare = (area.size() - size) * 0.5;
@@ -67,12 +70,11 @@ impl Layout {
     }
 
     fn width(clb_w: f32) -> f32 {
-        2.0 * MARGIN + COLS as f32 * (LEFT + clb_w + RIGHT)
+        2.0 * MARGIN + LEFT + clb_w + RIGHT
     }
 
     fn grid_height() -> f32 {
-        // 5 group boundaries is the most in any column
-        ROWS as f32 * ROW + 5.0 * GROUP_GAP
+        N as f32 * ROW + (GROUPS - 1) as f32 * GROUP_GAP
     }
 
     fn at(&self, x: f32, y: f32) -> Pos2 {
@@ -84,12 +86,8 @@ impl Layout {
     }
 
     fn clb(&self, n: usize) -> Rect {
-        let (col, row) = (n / ROWS, n % ROWS);
-        let first = col * ROWS;
-        let gaps = n / GROUP - first / GROUP;
-        let x = MARGIN + (COLS - 1 - col) as f32 * (LEFT + self.clb_w + RIGHT) + LEFT;
-        let y = PINS_H + MARGIN + Self::grid_height() - (row + 1) as f32 * ROW - gaps as f32 * GROUP_GAP;
-        Rect::from_min_size(self.at(x, y), vec2(self.clb_w, CLB_H) * self.k)
+        let y = PINS_H + MARGIN + Self::grid_height() - (n + 1) as f32 * ROW - (n / GROUP) as f32 * GROUP_GAP;
+        Rect::from_min_size(self.at(MARGIN + LEFT, y), vec2(self.clb_w, CLB_H) * self.k)
     }
 
     /// Input pins on the left, output pins on the right.
@@ -164,7 +162,8 @@ pub fn show(ui: &mut egui::Ui, view: &mut View, session: Option<(&Session, &Valu
                 (_, false) => 0.8,
             };
             let on = if comb { glow.lut[m] } else { glow.q[m] };
-            wire(&painter, &l, m, n, j, comb, on, strength, near);
+            let lane = p.bits.line(n, j).map(|line| n / GROUP * LINES + line);
+            wire(&painter, &l, m, n, j, lane, comb, on, strength, near);
         }
     }
 
@@ -235,8 +234,7 @@ pub fn describe(p: &Placement, u: &Use) -> String {
 
 /// Every LUT input in use and its source.
 pub fn inputs(p: &Placement, n: usize) -> impl Iterator<Item = (usize, Source)> + '_ {
-    let c = p.bits.0[n];
-    p.uses[n].iter().flat_map(move |u| u.inputs.iter().map(move |&(j, _)| (j, source(n, j, c.sel[j]))))
+    p.uses[n].iter().flat_map(move |u| u.inputs.iter().map(move |&(j, _)| (j, p.source(n, j))))
 }
 
 pub fn short_pin(p: usize) -> String {
@@ -341,9 +339,10 @@ fn clb(painter: &Painter, l: &Layout, s: &Session, n: usize, u: &Use, v: &Values
     painter.with_clip_rect(painter.clip_rect().intersect(clip)).galley(pos2(name_x, y - g.size().y * 0.5), g, color);
 }
 
-/// A wire between CLBs: same clock on the left of a column, registered on the right, one lane per distance.
+/// A wire between CLBs. Direct ones: same clock on the left, registered on the right, one lane per distance. Lines of the
+/// groups are further left, each in its own lane.
 #[allow(clippy::too_many_arguments)]
-fn wire(painter: &Painter, l: &Layout, from: usize, to: usize, j: usize, comb: bool, on: f32, strength: f32, thick: bool) {
+fn wire(painter: &Painter, l: &Layout, from: usize, to: usize, j: usize, lane: Option<usize>, comb: bool, on: f32, strength: f32, thick: bool) {
     let k = l.k;
     let (a, b) = (l.clb(from), l.clb(to));
     let color = if comb { LUT } else { REG };
@@ -352,8 +351,10 @@ fn wire(painter: &Painter, l: &Layout, from: usize, to: usize, j: usize, comb: b
     let ya = a.center().y;
     let yb = b.center().y + (j as f32 - 1.5) * 4.0 * k;
     let d = (to + N - from) % N;
-    let same = from / ROWS == to / ROWS && from <= to;
-    let points = if same {
+    let points = if let Some(lane) = lane {
+        let x = a.min.x - (NEAR + LANE * lane as f32) * k;
+        vec![pos2(a.min.x, ya), pos2(x, ya), pos2(x, yb), pos2(b.min.x, yb)]
+    } else if from <= to {
         let (side, xa, xb) = if comb { (-1.0, a.min.x, b.min.x) } else { (1.0, a.max.x, b.max.x) };
         if d == 0 {
             // The CLB's own register
@@ -363,15 +364,10 @@ fn wire(painter: &Painter, l: &Layout, from: usize, to: usize, j: usize, comb: b
             let x = xa + side * (7.0 + 5.0 * d as f32) * k;
             vec![pos2(xa, ya), pos2(x, ya), pos2(x, yb), pos2(xb, yb)]
         }
-    } else if from < to {
-        // To the bottom of the next column, through the channel in between
-        let x = b.max.x + (11.0 + 5.0 * d as f32) * k + 6.0 * k;
-        vec![pos2(a.min.x, ya), pos2(x, ya), pos2(x, yb), pos2(b.max.x, yb)]
     } else {
-        // Once round the chain: over the top and down the right side
-        let top = l.at(0.0, PINS_H + 2.0 + 3.0 * j as f32).y;
-        let (x1, x2) = (a.min.x - (8.0 + 4.0 * d as f32) * k, b.max.x + (28.0 + 2.0 * d as f32) * k);
-        vec![pos2(a.min.x, ya), pos2(x1, ya), pos2(x1, top), pos2(x2, top), pos2(x2, yb), pos2(b.max.x, yb)]
+        // Once round the chain: down the right side
+        let x = b.max.x + (28.0 + 2.0 * d as f32) * k;
+        vec![pos2(a.max.x, ya), pos2(x, ya), pos2(x, yb), pos2(b.max.x, yb)]
     };
     let end = *points.last().unwrap();
     painter.add(Shape::line(rounded(&points, 3.5 * k), stroke));
